@@ -10,3 +10,5 @@ mods/system/lang/rom-*.tsv
 mods/system/editor-lang.txt
 
 mods/system/tools/pac-out/
+
+dist/
