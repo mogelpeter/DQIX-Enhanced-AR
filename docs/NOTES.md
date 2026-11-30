@@ -2,6 +2,10 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-11-30 (87)  Linux: the cheat mailbox can't be planted by another user
+- `/dev/shm` is writable by every user of a PC and the mailbox's name can be guessed; a block already there was reused whatever its owner or rights. Now it is removed at the start, made new (`O_EXCL`), and only used when it belongs to this user and is closed to others.
+- Checked: `test_mailbox_linux.py` (seen failing first), then the Linux tests again. Windows code unchanged.
+
 ## 2026-11-30 (86)  Reconnect removed
 - The experimental **Reconnect** is gone: no question after a broken session, no restart by itself, and its three places in the game's `session.c` are no longer put in. A game that already has them gets its own lines back at the next `Apply` (and is rebuilt).
 - Kept: broken sessions are still written to `mods\system\session-incidents.txt` with the cheats that were on.

@@ -44,9 +44,11 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <errno.h>
 #include <fcntl.h>
 #include <link.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -95,12 +97,17 @@ __attribute__((constructor)) static void mc_start(void) {
     }
 }
 #else
-/* a named block of memory of this process (/dev/shm): the other players' consoles in it (copies of dqixcore.so) and the tests find it by the name */
+/* a named block of memory of this process (/dev/shm): the other players' consoles in it (copies of dqixcore.so) and the tests find it by the name.
+ * /dev/shm is open to every user of the PC and the name can be guessed: only a block that is this user's own and closed to others is used */
 static void* shared_block(const char* what, size_t size) {
     char name[64]; snprintf(name, sizeof name, "/dqix-mod-%s-%ld", what, (long)getpid());
-    int fd = shm_open(name, O_CREAT | O_RDWR, 0600);
+    int fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
+    if (fd < 0 && errno == EEXIST) fd = shm_open(name, O_RDWR, 0);           /* made by another copy in this process */
     if (fd < 0) return NULL;
-    void* p = ftruncate(fd, (off_t)size) ? MAP_FAILED : mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    struct stat st;
+    void* p = MAP_FAILED;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == geteuid() && !(st.st_mode & 077) && !ftruncate(fd, (off_t)size))
+        p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     close(fd);
     return p == MAP_FAILED ? NULL : p;
 }
@@ -110,6 +117,7 @@ static void shared_gone(void) {
     snprintf(name, sizeof name, "/dqix-mod-hostcheats-%ld", (long)getpid()); shm_unlink(name);
 }
 static void mc_start_here(void) {
+    shared_gone();                  /* what is there under this process number already (a restart keeps the number) */
     McBox* b = (McBox*)shared_block("cheats", sizeof(McBox));
     if (!b) return;
     memset(b, 0, sizeof *b);
