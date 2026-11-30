@@ -2,6 +2,14 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-11-30 (89)  Game v36.1: build failed with `undefined reference to wrap_damage_orig`
+
+- v36.1 brought its own cheats, which hook (`wrap.txt`) three functions the mods hook too: who strikes first, the critical-hit roll and the damage of a hit. `recomp/build.py` keeps one line per function (the last), so the game's `wrap_*_orig` were never made.
+- The patcher now changes `recomp/build.py` (marked lines, taken out again with the mods off) so that several hooks on one function are chained: the game's own is the outermost, the mods' call the game's code. If an update writes `build.py` differently and hooks collide, the live code mods are left out and the game still builds.
+- `Apply.bat` / `Apply.sh`: after a failed build (no game left) the patcher runs before the first build, so running Apply again repairs it. Before, it built with the old mod lines and stopped there.
+- `build_stamp.py` also hashes `recomp/build.py`.
+- Checked: `Apply.bat apply` on the broken v36.1 folder builds; the generated C chains all three; `test_runtime_patch.py` (chain on / off / on, order in Apply); `dev test full firststrike livepatch` on the EU game passes (the battle tests with the dungeon save).
+
 ## 2026-11-30 (88)  Nuzlocke removed, readmes reworked
 
 - The unfinished **Nuzlocke** mode, switched off since the first release, is taken out completely: its game code, menu, randomizers, cheat files and tests. A game that was patched before loses the old file at the next `Apply` and is rebuilt.

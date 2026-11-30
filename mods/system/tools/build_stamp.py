@@ -43,6 +43,10 @@ def now(root):
             h.update(open(os.path.join(root, "runtime", name), "rb").read().replace(b"\r\n", b"\n"))
         except OSError:
             h.update(b"-")
+    try:                                                   # the game's recompiler, with the mods' place in it (hooks chained)
+        h.update(open(os.path.join(root, "recomp", "build.py"), "rb").read().replace(b"\r\n", b"\n"))
+    except OSError:
+        h.update(b"?")
     try:                                                   # the mods' lines in wrap.txt (which game functions are wrapped)
         w = open(os.path.join(root, "wrap.txt"), encoding="utf-8").read().replace("\r\n", "\n")
         m = re.search(re.escape(BEGIN) + r".*?" + re.escape(END), w, flags=re.S)

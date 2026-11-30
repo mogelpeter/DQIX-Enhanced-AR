@@ -52,6 +52,8 @@ rem ---- the game has to be built once first (the mods are checked against its c
 if exist "game\dqix.exe" if exist "build\extract\arm9\arm9.bin" if exist "build\recomp\dispatch_table.c" goto built
 "%SYS32%\tasklist.exe" /fi "imagename eq dqix.exe" 2>nul | "%SYS32%\find.exe" /i "dqix.exe" >nul && goto game_running
 echo The game isn't built yet: building it first.
+rem (after a build that failed the mods are still in: this patcher puts its part in anew first, it may have the cure)
+"%SYS32%\find.exe" ">>> mods" "wrap.txt" >nul 2>&1 && "%BASH%" -lc "%PYRUN% mods/system/tools/apply_runtime_mod.py ."
 set DQIX_NOPAUSE=1
 call "%CD%\BUILD.bat"
 if errorlevel 1 goto build_failed

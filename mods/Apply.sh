@@ -46,6 +46,8 @@ rom=$(cat rom/last-rom.txt 2>/dev/null)
 if [ ! -x game/dqix ] || [ ! -f build/extract/arm9/arm9.bin ] || [ ! -f build/recomp/dispatch_table.c ]; then
     running && game_running
     echo "The game isn't built yet: building it first."
+    # (after a build that failed the mods are still in: this patcher puts its part in anew first, it may have the cure)
+    if grep -q ">>> mods" wrap.txt 2>/dev/null; then python3 mods/system/tools/apply_runtime_mod.py .; fi
     sh BUILD.sh ${rom:+"$rom"} || fail "The build failed (see above)."
 fi
 

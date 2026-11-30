@@ -379,6 +379,63 @@ def wrap_site(root, on, extra=""):
     return changed
 
 
+# The game's recompiler (recomp/build.py) keeps one wrap.txt line per function: the last one wins and the others' wrap_<name>_orig
+# is never made (v36.1 hooks three functions the mods hook too: "undefined reference to wrap_damage_orig"). These places make it
+# chain them: the first line is the outermost hook (the game's own lines come first), the last one calls the game's code.
+CHAIN_BEGIN = "# >>> mods: several hooks on one function (mods/tools/apply_runtime_mod.py; an update removes this, Apply.bat puts it back)\n"
+CHAIN_END = "# <<< mods\n"
+CHAIN_SITES = [(      # (original lines, the same changed)
+    """                wrap[(line[0], int(line[1], 16))] = line[2] if len(line) == 3 else None
+""",
+    """                wrap.setdefault((line[0], int(line[1], 16)), []).append(line[2] if len(line) == 3 else None)
+"""), (
+    """                name = wrap[(fn.module.name, fn.addr)]
+                if name:      # named: the runtime's wrap_<name>, whatever the address is in this ROM (the European one moves)
+                    body += (f"\\n/* {fn.name}: watched by the runtime's wrap_{name} */\\n"
+                             f"void wrap_{name}(Cpu* c);\\n"
+                             f"void {fn.cname}(Cpu* c) {{ wrap_{name}(c); }}\\n"
+                             f"void wrap_{name}_orig(Cpu* c) {{ {fn.cname}_orig(c); }}")
+""",
+    """                names = [n for n in wrap[(fn.module.name, fn.addr)] if n]
+                if names:     # named: the runtime's wrap_<name>; several: each one's _orig is the next, the last one's the game's code
+                    body += f"\\n/* {fn.name}: watched by the runtime's {', '.join('wrap_' + n for n in names)} */"
+                    body += "".join(f"\\nvoid wrap_{n}(Cpu* c);" for n in names)
+                    body += f"\\nvoid {fn.cname}(Cpu* c) {{ wrap_{names[0]}(c); }}"
+                    for n, inner in zip(names, ["wrap_" + n for n in names[1:]] + [fn.cname + "_orig"]):
+                        body += f"\\nvoid wrap_{n}_orig(Cpu* c) {{ {inner}(c); }}"
+""")]
+
+
+def chain_site(root, on):
+    """recomp/build.py chains several hooks on one function (on) or is the game's own (off). -> (changed, it chains now)"""
+    path = os.path.join(root, "recomp", "build.py")
+    if not os.path.isfile(path):
+        return False, False
+    text = read(path)
+    nl = "\r\n" if "\r\n" in text else "\n"
+    originals = iter(o for o, _ in CHAIN_SITES)       # back to the game's own first (a newer form replaces an older one)
+    new = re.sub(r"[ \t]*# >>> mods:.*?# <<< mods\r?\n", lambda m: next(originals).replace("\n", nl), text, flags=re.S)
+    for original, patched in CHAIN_SITES if on else []:
+        indent = original[:len(original) - len(original.lstrip(" "))]
+        o = original.replace("\n", nl)
+        if o not in new:
+            return False, False                       # written differently: nothing is touched
+        new = new.replace(o, (indent + CHAIN_BEGIN + patched + indent + CHAIN_END).replace("\n", nl), 1)
+    if new != text:
+        write(path, new)
+    return new != text, on
+
+
+def wrapped_twice(root, lines):
+    """do the mods' wrap lines hook a function the game's own wrap.txt hooks already?"""
+    path = os.path.join(root, "wrap.txt")
+    if not os.path.isfile(path):
+        return False
+    own = re.sub(re.escape(WRAP_BEGIN) + r".*?" + re.escape(WRAP_END), "", read(path), flags=re.S)
+    keys = lambda text: {(w[0], int(w[1], 16)) for w in (l.split("#")[0].split() for l in text.splitlines()) if len(w) in (2, 3)}
+    return bool(keys(own) & keys(lines))
+
+
 def livepatch_plan(root):
     """The functions the build wraps so that code mods can be switched while the game runs, and the instruction sites in them.
     -> (functions [(module, start, usa_start)], sites [(module, address, function number, allowed words)]) or None if the game isn't built yet.
@@ -704,6 +761,13 @@ def main():
     wrap_on = on and states.get("input") == "on" and "wrap" not in off      # live code mods need the mods' own files (input)
     lp_changed, lp_wrap, nfn, nsite = livepatch_files(root, wrap_on, states.get("input") == "on")
     changed |= lp_changed
+    chain_changed, chains = chain_site(root, wrap_on)
+    changed |= chain_changed
+    unchained = wrap_on and not chains and wrapped_twice(root, WRAP_LINES + lp_wrap)
+    if unchained:                                   # two hooks on one function and the game's recompiler can't be made to chain them
+        wrap_on = False
+        changed |= livepatch_files(root, False, states.get("input") == "on")[0]
+        print("   [skipped] Code mods that switch while the game runs: this version of the game has recomp\\build.py written differently.")
     if wrap_site(root, wrap_on, lp_wrap):
         changed = True
     report.append("wrap " + ("on" if wrap_on else "off"))
