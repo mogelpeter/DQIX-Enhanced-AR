@@ -569,7 +569,7 @@ static void update_count(void) {
     if (g_cur_page >= 0 && g_cur_page < g_npg) page_count(g_pg[g_cur_page], -1, &cheats, &on);     /* a page: shut sections count too */
     for (int i = 0; i < g_nrows; i++) if (g_rows[i].kind == R_HEAD) InvalidateRect(g_rows[i].main, NULL, FALSE);
     char b[80]; if (g_cur_page == g_search_page) { if (g_found > cheats) snprintf(b, sizeof b, "%d found, first %d shown: type more words", g_found, cheats); else snprintf(b, sizeof b, "%d found, %d on", cheats, on); } else if (g_cur_page == g_on_page) snprintf(b, sizeof b, on ? "%d switched on (all pages)" : "Nothing is switched on", on); else snprintf(b, sizeof b, "%d of %d on", on, cheats);
-    if (g_mode == 2) {
+    if (g_mode == 1) {
         int np = g_ro.party[0] + g_ro.party[1] + g_ro.party[2] + g_ro.party[3], ne = g_ro.enemy[0] + g_ro.enemy[1] + g_ro.enemy[2] + g_ro.enemy[3] + g_ro.enemy[4] + g_ro.enemy[5];
         if (g_ro.inbattle) snprintf(b, sizeof b, "In a battle: %d in your party, %d enem%s", np, ne, ne == 1 ? "y" : "ies"); else snprintf(b, sizeof b, "Not in a battle: these appear when a fight starts");
     }
@@ -667,7 +667,6 @@ static void add_entry(int p, int i, char* seen) {
     int special = p == g_on_page || p == g_search_page;
     Ent* e = &g_e[i];
     if (!strcmp(e->kind, "blocked")) return;
-    if (special && is_nz(e)) return;                         /* the Nuzlocke window's own entries are not in the Cheats window's Enabled page or search */
     if (p != g_on_page && !who_ok(e)) return;                /* a member / enemy that isn't there */
     if (p == g_on_page) { if (!ent_on(e)) return; }          /* the Enabled page: everything that is on, from every page */
     else if (p == g_search_page) { if (!match_words(e)) return; }
@@ -727,7 +726,7 @@ static void add_entry(int p, int i, char* seen) {
 
 
 static void build_page(void) {
-    if (g_mode == 2) { bp_refresh(); return; }
+    if (g_mode == 1) { bp_refresh(); return; }
     char q[200]; search_text(q, sizeof q);
     int sel = (int)SendMessageW(g_side, LB_GETCURSEL, 0, 0); if (sel < 0 && !q[0]) return;
     int p = q[0] ? g_search_page : (int)SendMessageW(g_side, LB_GETITEMDATA, (WPARAM)sel, 0);
@@ -739,7 +738,7 @@ static void build_page(void) {
     ShowWindow(g_host, SW_HIDE);                                  /* built out of sight, shown in one go: no controls flying in from the corner */
     int keep = p == g_cur_page ? g_keep_scroll : -1; g_keep_scroll = -1;     /* a section folded open or shut: the page stays where it was */
     card_hide(); clear_rows(); g_scroll = 0; g_cur_page = p;
-    SetWindowTextW(g_note, g_mode == 2 ? L"These work on the fight that is going on. Members and enemies that aren't there aren't listed." : L"");
+    SetWindowTextW(g_note, g_mode == 1 ? L"These work on the fight that is going on. Members and enemies that aren't there aren't listed." : L"");
     { char ts[260]; if (p == g_search_page) snprintf(ts, sizeof ts, "Search: %s", q); else snprintf(ts, sizeof ts, "%s", p == g_on_page ? "Enabled" : g_pg[p]);
       wchar_t* tt = wide(ts); SetWindowTextW(g_title, tt); free(tt); }
     {
@@ -829,7 +828,7 @@ static void group_changed(Row* r, int sel) {
 }
 
 static void layout(int cw, int ch) {
-    int sw = g_mode == 2 ? 0 : SIDE_W;                 /* the battle window has no sidebar */
+    int sw = g_mode == 1 ? 0 : SIDE_W;                 /* the battle window has no sidebar */
     MoveWindow(g_side, 0, SEARCH_H, SIDE_W, ch - SEARCH_H, TRUE);
     MoveWindow(g_search, 24, 14, SIDE_W - 48, 18, TRUE);
     MoveWindow(g_title, sw + PAD_X, 12, cw - sw - 2 * PAD_X - 214, 28, TRUE);
@@ -1030,7 +1029,7 @@ static LRESULT CALLBACK hostproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
             if (entry_changed(r, r->idx, on)) r->on = on;
             InvalidateRect(r->main, NULL, FALSE);
         } else if (r->btn && (HWND)lp == r->btn && code == BN_CLICKED && !strcmp(g_e[r->idx].kind, "ui")) {
-            g_mode = 2; mod_roster(&g_ro); PostMessageW(g_win, WM_SHOW_CHEATS, 0, 0);          /* the battle window (cards) */
+            g_mode = 1; mod_roster(&g_ro); PostMessageW(g_win, WM_SHOW_CHEATS, 0, 0);          /* the battle window (cards) */
         } else if (r->btn && (HWND)lp == r->btn && code == BN_CLICKED && !strcmp(g_e[r->idx].mode, "toggle")) {     /* Vanish: on, the button shows it, again: off */
             int on = !r->on;
             if (entry_changed(r, r->idx, on)) { r->on = on; SetWindowTextW(r->btn, on ? L"Vanished \u00B7 show up" : L"Vanish"); }
@@ -1305,10 +1304,10 @@ static void roster_tick(void) {
     if (!memcmp(&r, &g_ro, sizeof r)) return;
     int hp_only = r.inbattle == g_ro.inbattle && !memcmp(r.party, g_ro.party, 4) && !memcmp(r.enemy, g_ro.enemy, 6) && !memcmp(r.name, g_ro.name, sizeof r.name);
     g_ro = r;
-    if (g_mode == 2) { bp_refresh(); return; }
+    if (g_mode == 1) { bp_refresh(); return; }
     if (getenv("DQIX_CHEATWIN_TEST")) fprintf(stderr, "cheatwin roster: battle=%d party=%d%d%d%d enemies=%d%d%d%d%d%d\n", r.inbattle, r.party[0], r.party[1], r.party[2], r.party[3],
                                               r.enemy[0], r.enemy[1], r.enemy[2], r.enemy[3], r.enemy[4], r.enemy[5]);
-    if (hp_only && g_mode != 2) return;                        /* only an enemy's HP moved: it matters just for the titles of the battle window */
+    if (hp_only && g_mode != 1) return;                        /* only an enemy's HP moved: it matters just for the titles of the battle window */
     g_keep_scroll = g_scroll; g_cur_page = -1; build_page();
 }
 
@@ -1319,9 +1318,9 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         KillTimer(h, wp); if (wp == IDT_SEARCH) build_page(); else test_step((int)wp); return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps; HDC dc = BeginPaint(h, &ps); Cv c;              /* the search box: a pill */
-        if (cv_begin(&c, SIDE_W, SEARCH_H, g_mode == 2 ? COL_BG : COL_SIDE)) {
+        if (cv_begin(&c, SIDE_W, SEARCH_H, g_mode == 1 ? COL_BG : COL_SIDE)) {
             int focus = GetFocus() == g_search;
-            if (!g_mode) {                                              /* the Nuzlocke window has no search */
+            if (!g_mode) {                                              /* the battle window has no search */
                 cv_box(&c, 10.5f, 7.5f, SIDE_W - 10.5f, 37.5f, 15, focus ? COL_ACCENT : COL_LINE, 0);
                 cv_box(&c, 11.5f, 8.5f, SIDE_W - 11.5f, 36.5f, 14, COL_BOX, 0);
             }
@@ -1386,22 +1385,21 @@ static void save_shot(HWND h, const char* path) {
     free(px); SelectObject(mem, old); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(NULL, dc);
 }
 
-/* the sidebar of the current face: Enabled and every page but Nuzlocke, or just the Nuzlocke page */
+/* the Cheats window's sidebar (Enabled and the pages), or the battle window's cards */
 static void apply_mode(void) {
-    SetWindowTextW(g_win, g_mode == 1 ? L"Nuzlocke" : g_mode == 2 ? L"Battle cheats" : L"Cheats");
+    SetWindowTextW(g_win, g_mode == 1 ? L"Battle cheats" : L"Cheats");
     SendMessageW(g_search, 0x1501 /*EM_SETCUEBANNER*/, TRUE, (LPARAM)L"Search cheats");
     ShowWindow(g_search, g_mode ? SW_HIDE : SW_SHOW);
-    SetWindowTextW(g_note, g_mode == 2 ? L"Click a button to use it. Gold buttons are switches that stay on." : L"Switches work at once while you play. Save your game first.");
+    SetWindowTextW(g_note, g_mode == 1 ? L"Click a button to use it. Gold buttons are switches that stay on." : L"Switches work at once while you play. Save your game first.");
     SetWindowTextW(g_search, L"");
-    ShowWindow(g_side, g_mode == 2 ? SW_HIDE : SW_SHOW); ShowWindow(g_host, g_mode == 2 ? SW_HIDE : SW_SHOW);
-    ShowWindow(g_share, g_mode == 2 ? SW_HIDE : SW_SHOW); ShowWindow(g_import, g_mode == 2 ? SW_HIDE : SW_SHOW);
-    if (g_bp) ShowWindow(g_bp, g_mode == 2 ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_side, g_mode == 1 ? SW_HIDE : SW_SHOW); ShowWindow(g_host, g_mode == 1 ? SW_HIDE : SW_SHOW);
+    ShowWindow(g_share, g_mode == 1 ? SW_HIDE : SW_SHOW); ShowWindow(g_import, g_mode == 1 ? SW_HIDE : SW_SHOW);
+    if (g_bp) ShowWindow(g_bp, g_mode == 1 ? SW_SHOW : SW_HIDE);
     { RECT lr; GetClientRect(g_win, &lr); layout(lr.right, lr.bottom); }
     SendMessageW(g_side, LB_RESETCONTENT, 0, 0);
     if (!g_mode) { int at0 = (int)SendMessageW(g_side, LB_ADDSTRING, 0, (LPARAM)L"Enabled"); SendMessageW(g_side, LB_SETITEMDATA, (WPARAM)at0, g_on_page); }
     for (int i = 0; i < g_npg; i++) {
-        { int nz = !strcmp(g_pg[i], "Nuzlocke"), lb = !strcmp(g_pg[i], "Live battle");
-          if (g_mode == 0 ? (nz || lb) : g_mode == 1 ? !nz : !lb) continue; }
+        if (!strcmp(g_pg[i], "Live battle") != (g_mode == 1)) continue;
         int has = 0; for (int k = 0; k < g_ne && !has; k++) has = strcmp(g_e[k].kind, "blocked") && (!strcmp(g_e[k].cat, g_pg[i]) || !strcmp(g_e[k].also, g_pg[i]));
         if (!has) continue;
         wchar_t* w = wide(g_pg[i]); int at = (int)SendMessageW(g_side, LB_ADDSTRING, 0, (LPARAM)w); SendMessageW(g_side, LB_SETITEMDATA, (WPARAM)at, i); free(w);
@@ -1464,7 +1462,7 @@ static void test_step(int step) {
         const char* id = g_test_id + (now ? 4 : 0);
         int idx = -1; for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].id, id)) idx = i;
         if (idx < 0) { fprintf(stderr, "cheatwin test: no entry %s\n", id); return; }
-        if (g_mode == 2) {                                      /* the battle window has cards, not rows */
+        if (g_mode == 1) {                                      /* the battle window has cards, not rows */
             if (now) { send_run(idx); fprintf(stderr, "cheatwin test: did it now %s\n", id); } else { apply(idx, 1); fprintf(stderr, "cheatwin test: switched on %s\n", id); }
             InvalidateRect(g_bp, NULL, FALSE); return;
         }
@@ -1649,6 +1647,5 @@ static void open_mode(int mode) {
     if (g_win) PostMessageW(g_win, WM_SHOW_CHEATS, 0, 0);
 }
 void mod_cheatwin_show(void) { open_mode(0); }          /* menu bar: Cheats > Cheats... */
-void mod_nuzlocke_show(void) { open_mode(1); }          /* menu bar: Nuzlocke > Settings... */
-void mod_battle_show(void) { open_mode(2); }            /* menu bar: Cheats > Battle cheats... */
+void mod_battle_show(void) { open_mode(1); }            /* menu bar: Cheats > Battle cheats... */
 #endif

@@ -93,20 +93,6 @@ MENU_BEGIN = "    /* >>> mods: Cheats tab in the menu bar (mods/tools/apply_runt
 MENU_ORIGINAL = """\
     HMENU help = sub(g_bar, L"&Help");
 """
-# The Nuzlocke menu is off while the Nuzlocke page is not finished (same flag as in apply_code_mods.py); the text stays here.
-from apply_code_mods import NUZLOCKE_ENABLED
-NZ_MENU = """\n    HMENU nuzlocke = sub(g_bar, L"&Nuzlocke");
-    item(nuzlocke, 9365, L"&Settings...");                  /* 9365, 9366: handled in frontend_sdl.c, mod_cheatwin.c */
-    sep(nuzlocke);
-    item(nuzlocke, 9366, L"&What is this?");
-"""
-NZ_MENU2 = """\n        HMENU nuzlocke = CreatePopupMenu();
-        item(nuzlocke, 9365, L"&Settings...");              /* 9365, 9366: handled in frontend_sdl.c, mod_cheatwin.c */
-        sep(nuzlocke);
-        item(nuzlocke, 9366, L"&What is this?");
-        InsertMenuW(g_bar, (UINT)at + 1, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)nuzlocke, L"&Nuzlocke");
-"""
-
 MENU_PATCHED = MENU_BEGIN + """\
     HMENU cheats = sub(g_bar, L"&Cheats");
     item(cheats, 9360, L"&Cheats...");                      /* 9360-9363, 9367: handled in frontend_sdl.c, mod_menu.c, mod_cheatwin.c */
@@ -116,7 +102,7 @@ MENU_PATCHED = MENU_BEGIN + """\
     sep(cheats);
     item(cheats, 9361, L"&What is this?");
     item(cheats, 9368, L"Check for &update...");          /* 9368: handled in frontend_sdl.c, mod_cheatwin.c */
-""" + (NZ_MENU if NUZLOCKE_ENABLED else "") + """""" + MENU_ORIGINAL + END
+""" + MENU_ORIGINAL + END
 
 # Newer versions of the game (v34 on) build the menu bar from a table (runtime/menu_items.c): there is no "Help" line to put
 # the tab in front of. There the tab goes in after the table is built, in front of Help.
@@ -138,7 +124,7 @@ MENU2_PATCHED = MENU2_BEGIN + """\
         int n = GetMenuItemCount(g_bar), at = n; wchar_t t[32];
         if (n > 0 && GetMenuStringW(g_bar, (UINT)(n - 1), t, 32, MF_BYPOSITION) && !lstrcmpW(t, L"&Help")) at = n - 1;
         InsertMenuW(g_bar, (UINT)at, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)cheats, L"&Cheats");
-""" + (NZ_MENU2 if NUZLOCKE_ENABLED else "") + """    }
+    }
 """ + MENU2_ORIGINAL + END
 
 ACT_BEGIN = "    /* >>> mods: what the Cheats tab does (mods/tools/apply_runtime_mod.py; an update removes this, Play with mods.bat puts it back) */\n"
@@ -147,20 +133,10 @@ ACT_ORIGINAL = """\
 """
 ACT_PATCHED = ACT_BEGIN + r"""
     case 9368: { void mod_update_check(void); mod_update_check(); break; }
-    case 9360: case 9361: case 9362: case 9363: case 9365: case 9366: case 9367: {
+    case 9360: case 9361: case 9362: case 9363: case 9367: {
         void mod_cheatwin_show(void);
-        void mod_nuzlocke_show(void);
         void mod_battle_show(void);
         if (id == 9367) { mod_battle_show(); break; }
-        if (id == 9366) {
-            info_box(SDL_MESSAGEBOX_INFORMATION, "Nuzlocke",
-                "A Nuzlocke is a challenge run: whoever falls stays fallen, and the game is shuffled so you can't know it by heart.\n\n"
-                "Settings... opens the rules (permadeath, the hero's death ends the run, soul link), the punishments and the randomizers "
-                "(monsters, skill trees, spells, stat growth, drops, shops). The rules work at once; the randomizers take effect when the game starts again, "
-                "and every player of a session must use the same ones.", g_win);
-            break;
-        }
-        if (id == 9365) { mod_nuzlocke_show(); break; }
         int mod_editor_launch(const char* tab), mod_open_url(const char* url);
         if (id == 9361) {
             info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
@@ -299,10 +275,10 @@ LINUX_KEYS = {"ui", "uitick", "uiloop", "items"}              # the Linux cheat 
 NEEDS_INPUT = {"data", "act", "menu"} | LINUX_KEYS                               # they call the mods' own files, which come with "input" (the menu entry opens the window: without them it would do nothing)
 SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "ui", "uitick", "uiloop", "items"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
 VARIANTS = {"menu": [(MENU2_ORIGINAL, MENU2_PATCHED, MENU2_BEGIN)]}    # other forms of a place: tried after the first one
-FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "nuzlocke.c", "mod_control.c",
+FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "mod_control.c",
          "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h"]                                 # belong to the first site
 MENU_FILES = ["mod_menu.c"]                                  # belong to the "what it does" site (frontend_sdl.c)
-GONE = ["mod_plugins.c", "dqix_plugin.h"]                   # files of earlier versions of the mods: taken out of runtime/ again
+GONE = ["nuzlocke.c"]                                       # files of earlier versions of the mods: taken out of runtime/ again
 
 
 def read(path):

@@ -1,338 +1,259 @@
 DQIX ENHANCED - CHEATS
 ======================
 
-Cheats and code mods for DQIX Enhanced (github.com/sackchief/dqix-enhanced),
-in a cheat list like the one of an R4 / Action Replay card, built right into
-the game: a "Cheats" tab in the game's own menu bar. They keep working when
-the game updates itself.
+Cheats for DQIX Enhanced (github.com/sackchief/dqix-enhanced), in a list like the one of
+an R4 / Action Replay card, built into the game itself: a "Cheats" entry in the game's
+menu. Works on Windows, Linux and the Steam Deck, with a European or a USA ROM.
+
+CONTENTS
+  1. Install
+  2. The Cheats menu
+  3. Using the cheats
+  4. Updating
+  5. Playing with friends
+  6. Where the cheats come from, and how they are checked
+  7. Make your own
+  8. Settings and files
+  9. Remove everything
+
+Where this guide shows a Windows path such as mods\Apply.bat, the Linux one is
+mods/Apply.sh, run with:  sh mods/Apply.sh
 
 
-INSIDE THE GAME
----------------
-Start the game as always (game\dqix.exe). In its menu bar (next to Mods and Help):
+1. INSTALL
+----------
+You need DQIX Enhanced, installed and built once with your own Dragon Quest IX ROM.
+Close the game before installing.
 
-- Cheats > Cheats...  opens the cheat list in a window of the game itself. The game keeps
-  running. Tick a cheat and it is on at once: no restart, and no rebuild for almost all code
-  mods too. What you tick is saved in mods\system\menu-state.txt and sent again by itself
-  when the game starts. Nothing is on until you switch it on.
-- Party page: "Every vocation can use every spell and ability" (switch it on BEFORE a battle starts: the spell list of a
-  battle is made when it begins; abilities show up at once) together with the button "Learn every spell and ability"
-  gives every character every spell and ability, whatever the vocation or the weapon.
-- Cheats > Battle cheats...  (or the Open button at the top of the Cheats window's Battle page)  the live battle window: for every party member and every enemy
-  that is really in the fight (it looks every half second, so a member who joins or an enemy
-  who falls appears or goes by itself) buttons like High tension, Coup de Grace ready,
-  HP and MP 9999, Invincible, HP to 1, Put to sleep, Poison, Stun, Confuse, Defeat and a
-  switches "Never go down" (HP and MP stay full, and nothing can knock the member out) and "Effects last all
-  battle" (buffs and debuffs do not run out until Disruptive Wave ends them), and for enemies Refill HP / MP. Nobody who isn't there is listed; outside a battle the
-  window says so. The same goes for the Cheats window: cheats for party member 2-4 are
-  shown only while that member is in the party.
-- Cheats > Save editor...  opens your save in the editor website (the language box is in the
-  page, at the bottom right). Export puts the edited save into the game, which starts again
-  with it (the old save is kept in save-backups next to the game).
-- Cheats > Treasure maps...  opens the treasure map search website.
+WINDOWS 10 / 11 (64-bit)
+  Extract the whole download (release-<version>.zip), then double-click "Install.bat".
+  (If Windows says "Windows protected your PC": More info, then Run anyway.)
 
-When the game updates itself (Help > Check for updates) the tab is put back automatically.
-If an update changed the game's code where the mods go in, Apply.bat finds the places
-anyway (other spacing or line breaks, the newer menu bar made from a table). If the game then
-doesn't build with one of them, that one is left out and the game is built without it (the
-window says which; mods\system\bin\build.log has the build's output, repatch.txt how each
-place was found). It is tried again with the next update of the game or of the mods.
-If Windows says "Windows protected your PC": More info, then Run anyway (every unsigned program gets this).
-The SHA-256 of each release zip is on its release page, so you can check your download with
-PowerShell: (Get-FileHash .\release-X.Y.Z.zip).Hash . The installer needs no administrator rights.
+  It first checks that the PC is ready: free space, write access, your ROM (it asks for
+  the file and puts it in the rom folder), the build tools (MSYS2: the build installs
+  them), the internet and the C# compiler of .NET Framework 4 (only for the save
+  editor). If DQIX Enhanced is not on the PC it offers to download it. The result is
+  remembered; start the installer with -Recheck to check again.
 
-The game tells you by itself: about 20 seconds after it starts it looks on GitHub (in the background; only
-the request itself is sent), and when a newer version of these cheats is out a box asks whether to update.
-Yes: the game closes by itself (save first!), a window installs the update and the game starts again.
-No: you are not asked again for that version (mods\system\update-declined.txt remembers it). Set the
-environment variable DQIX_AR_NO_UPDATE_CHECK=1 to switch the check off.
-To update by hand: double-click mods\Update.bat in the game folder. It looks on GitHub
-for a newer version, downloads it and installs it (your settings, cheat choices and save are kept).
-Running Install.bat does the same check first. Or update by hand: extract the new download and run
-its Install.bat once more.
-
-
-INSTALL (WINDOWS; for Linux see further down)
----------------------------------------------
-Extract the download (release-<version>.zip), then double-click "Install.bat". Before it does anything it
-checks that your PC is ready: Windows 10/11 64-bit, free space, write access, your Dragon Quest IX ROM
-(it asks for the file and puts it in the rom folder), the build tools (MSYS2: the build installs them),
-the internet and the C# compiler of .NET Framework 4 (only for the save editor; it offers to switch it
-on). If DQIX Enhanced is not on the PC at all it offers to download it for you. The check is remembered
-(in %LOCALAPPDATA%\DQIX-Enhanced-AR); to run it again start the installer from a command window with
--Recheck. Then: It asks where your
-DQIX Enhanced folder is (the one with BUILD.bat in it; it usually finds it by itself), puts
-the files into that folder's "mods" folder and builds the Cheats tab into the game (a few
-minutes the first time). If the game is not built yet, it builds it too (it asks for your ROM).
-
-    DQIX Enhanced        BUILD.bat
-        game        mods\                <- the installer puts this in
-
-What is in the mods folder:
-
-    Apply.bat             puts the cheats into the game and rebuilds what changed. The
-                          installer, the game's updater and the Cheats window run it
-                          for you; run it yourself after an update by hand or after you
-                          changed a cheat file.
-    settings.txt          one switch (yes / no), explained inside
-    system\               everything the cheats run on: the cheat lists (system\cheats,
-                          yours go there too), the save editor's translations, your
-                          saved switches and the save backups (system\save-backups).
-
+  Then it asks where your DQIX Enhanced folder is (the one with BUILD.bat in it; it
+  usually finds it by itself), puts its files into that folder's "mods" folder and
+  builds the cheats into the game. The first time takes a few minutes.
 
 LINUX AND STEAM DECK
---------------------
-The same cheats, in the game's own menu, on the Steam Deck and on 64-bit Linux (x86_64 or
-ARM64: SteamOS, Ubuntu, Debian, Fedora, Arch, immutable systems ...). You need Python 3 (it
-comes with nearly every Linux and with SteamOS) and DQIX Enhanced built once with your ROM
-(./BUILD.sh <your ROM>, or its launcher). No root rights are needed: on a system without a
-compiler the game's own BUILD.sh downloads its build tools into the game folder (about
-400 MB, only once).
+  For SteamOS and 64-bit Linux (x86_64 or ARM64: Ubuntu, Debian, Fedora, Arch,
+  immutable systems ...). You need Python 3, which nearly every Linux and SteamOS have,
+  and DQIX Enhanced built once with your ROM (./BUILD.sh <your ROM>, or its launcher).
+  No root rights are needed: on a system without a compiler the game's own BUILD.sh
+  downloads its build tools into the game folder (about 400 MB, only once).
 
-Install: extract the download. Steam Deck: in Desktop Mode double-click
-"Install-Linux.desktop" in that folder (confirm "Execute" if asked). Or on any Linux open a
-terminal there and run  sh Install.sh . It finds your DQIX Enhanced folder (the one with
-BUILD.sh, also on an SD card or in a launcher's folder), puts the files in and builds the
-cheats into the game. If DQIX Enhanced is not there at all it offers to download it.
-
-In the game: open the menu (Esc, or Select + Start / the Guide button on a controller),
-then Cheats:
-- Cheats...        the pages, "Search..." (an on-screen keyboard for a controller),
-                   "Enabled", Share, Import, and "Explanations" (on: choosing a cheat first
-                   says what it does). Choose a cheat to switch it; the right column shows
-                   On / Off, the buttons to hold and "untested". Playing alone, the game
-                   waits while the menu is open, and changes work when you go back to it.
-- Battle cheats... the cheats for everyone who is in the current fight.
-- Save editor...   opens your save in your web browser (needs xdg-open).
-- Treasure maps..., What is this?, Check for update (needs curl).
-
-Differences from Windows: there is no separate cheat window; and after an update of the
-game itself run  sh mods/Apply.sh  in the game folder, which puts the Cheats menu back.
-Update the cheats:  sh mods/Update.sh . Remove them: set "sync_cheats = no" in
-mods/settings.txt, run  sh mods/Apply.sh , then delete the mods folder. Where this guide
-says Apply.bat, use  sh mods/Apply.sh  ("sh mods/Apply.sh catalog" for the list only).
-
-In Game Mode on the Steam Deck the clipboard (Share / Import), the web pages and updating
-from inside the game may not work: use Desktop Mode for those.
+  Extract the download. Steam Deck: in Desktop Mode double-click "Install-Linux.desktop"
+  in that folder (confirm "Execute" if asked). Any Linux: or open a terminal there and
+  run  sh Install.sh . It finds your DQIX Enhanced folder (the one with BUILD.sh, also
+  on an SD card or in a launcher's folder), puts the files in and builds the cheats into
+  the game.
 
 
-THE CHEATS WINDOW (WINDOWS)
----------------------------
-On the left the pages (Speed & comfort, Camera, Experience & gold, Party, Battle, Items,
-Treasure maps, ...),
-first "Enabled": everything that is on now, from every page. The search box above them
-finds a cheat by the words of its name, option, note, page or keys (all words must fit;
-inside a choice only the fitting options are offered; the first 60 hits are shown). Under each cheat a grey line
-says who needs it in a session, the buttons to hold (in blue) and its labels; hover a row
-for a longer explanation of what it does. You can keep the window open while you play.
-Big pages are folded into sections (Party: Whole party, Hero, Player 2-4; Battle: Party buffs,
-Enemy debuffs, Monster AI, Encounters): click a section's bar to open or close it.
+2. THE CHEATS MENU
+------------------
+Start the game as always.
+  Windows: the menu bar at the top of the window, "Cheats".
+  Linux / Steam Deck: the game's menu (Esc, or Select + Start / the Guide button on a
+  controller), then "Cheats".
+
+  Cheats...          the cheat list. Windows: a window of its own; the game keeps
+                     running. Linux: lists inside the game's menu; playing alone, the
+                     game waits while it is open and changes work when you go back.
+  Battle cheats...   only the fight that is going on (see below).
+  Save editor...     opens your save in the editor website (the language box is in the
+                     page, bottom right). Export puts the edited save into the game,
+                     which restarts with it; the old save is kept.
+  Treasure maps...   opens the treasure map search website.
+  What is this?      a short explanation.
+  Check for update   looks for a newer version of these cheats.
+
+THE PAGES
+  Enabled            everything that is on now, from every page
+  Speed & comfort    faster text, quick save, movement speed, fast forward ...
+  Camera             turn the camera all the way round
+  Experience & gold  multipliers, gold, bank
+  Party              HP and MP, skill points, vocations, spells and abilities, revive
+  Battle             encounters, monsters, critical hits, Coup de Grace ...
+  Challenges         make the game harder
+  Items              99 of every kind of item, trading
+  Treasure maps      grotto chests and caves
+  Alchemy            ingredients, recipes, the Alchemiracle
+  World              day and night, Vanish (walk through monsters)
+  Unlocks            Zoom places, vocations, lists, the inn
+  Records & quests   records, quests, accolades
+  Fun                big head, size, hidden party ...
+  Miscellaneous      everything else, and your own cheats
+
+The search finds a cheat by the words of its name, option, note, page or buttons (all
+words must fit; inside a choice only the fitting options are offered; the first 60 hits
+are shown). On Linux and the Deck it has an on-screen keyboard for the controller.
+
+Big pages have sections (Party: Whole party, Hero, Player 2-4, Other; Battle: Party
+buffs, Monster AI, Encounters). A cheat for party member 2-4 is listed only while that
+member is in the party.
+
+
+3. USING THE CHEATS
+-------------------
+Nothing is on until you switch it on. What you switch on is saved
+(mods\system\menu-state.txt) and sent again by itself when the game starts.
 
 Each cheat is one of these:
+  - A switch: works from now on, every frame, until you switch it off.
+  - "Use": does it once, now (99 of every shield, all Zoom places, max records ...).
+  - A choice (experience x2 ... x128, movement speed, a vocation, a monster ...):
+    "Off" or one of the options.
+  - With buttons ("hold SELECT", "hold L+R" ...): switch it on, then hold those buttons
+    in the game, as on a DS. "Use" does it right away without them.
 
-- A switch (check box). On = it works from now on, every frame, like a code that is
-  ticked on an R4.
-- "Use": carries the code out one time, now (99 of every shield, all Zoom
-  places, max records...). A one-time cheat has only this button: there is nothing to
-  switch on or off, and no buttons to hold.
-- A choice (Experience x2 / x4 / ... / x128, movement speed, a vocation...): a drop-down
-  with "Off" and the options; only one of them can be on.
-- A cheat with buttons ("hold SELECT", "hold L+R"...) works as on a DS: switch it on,
-  then hold those buttons in the game. "Use" does it right away without them.
+Next to a cheat you find who needs it in a session, the buttons to hold and its labels.
+Windows: hover over a row for a longer explanation. Linux: switch "Explanations" on,
+then choosing a cheat first says what it does.
 
-The labels in the grey line:
+  untested         not fully tried in the game. Save first.
+  next start       takes effect when the game starts again (Always fast forward,
+                   Instant loading, Metal slimes only). You are offered the restart.
+  needs a rebuild  a code mod that can't switch while playing. No included cheat needs
+                   it (one of your own or from a newer R4 list might). You are offered
+                   the rebuild.
 
-  untested         from the R4 list, checked as far as a program can (below), but not
-                   tried here. Save first.
-  needs a rebuild  a code mod that can't switch while the game runs. None of the shipped
-                   cheats needs it (a code of your own or from a newer R4 list might).
-                   The window offers to rebuild the game (a few minutes) and start it again.
-  next start       takes effect the next time the game starts ("Battle any monster
-                   you want", "Metal slimes only", "Instant loading"...). The window
-                   offers to restart the game.
+BATTLE ANY MONSTER (Battle page)
+  Pick a monster: every battle a roaming monster starts is then against it, as many as
+  the group had (a boss comes alone). What roams stays the same, story battles are left
+  alone. The list has the monsters, the bosses and the legacy bosses at Lv 50 and 99.
+  Works at once.
 
-The Fun cheats (big head, size, hidden party) put the game back the moment they are
-switched off.
+BATTLE CHEATS
+  A list of every party member and every enemy that is really in the fight. It follows
+  the fight: who joins appears, a defeated enemy goes.
+    Party:    Never go down, HP/MP 999, Revive, High tension, Coup de Grace ready,
+              Effects last all battle, All buffs, All debuffs, Invincible
+    Enemies:  Defeat, HP 1, MP 0, Refill HP, Refill MP, Effects last all battle,
+              All buffs, All debuffs, Sleep, Poison, Stun, Confuse
 
-"Share" copies what you have on as one line of text to the clipboard: paste it in a chat.
-A friend copies that line and presses "Import": the same cheats are on for them (what they
-had on before is switched off).
+EVERY SPELL AND ABILITY (Party page)
+  Switch on "Every vocation can use every spell and ability" before a battle starts
+  (the spell list of a battle is made when it begins), together with "Learn every spell
+  and ability".
 
-Before the save editor writes your save, a copy
-goes to mods\system\save-backups (the last 30).
+CHALLENGES
+  Tougher monsters (x1.5, x2, x3), No spells, No abilities, Fully random encounters,
+  Fully random boss encounters. They are untested: save first.
 
-
-THE NUZLOCKE MENU (switched off in this version)
------------------------------------------------
-The Nuzlocke menu is not finished and is switched off for now: there is no Nuzlocke menu in the game and its rules
-and randomizers do nothing. The text below describes what it will do once it is back.
-
-It has a menu of its own in the game's menu bar, next to Cheats, and opens in the same kind of window
-(only the Nuzlocke page; the Cheats window doesn't show it, and its Enabled page and search
-leave the Nuzlocke switches alone).
-
-A Nuzlocke is a self-imposed challenge: what falls stays fallen, and the game is shuffled so
-you can't know it by heart. DQIX has no catching, so the rules are the ones that fit it.
-Nothing is on at first; mix as you like. Sections: Rules, Punishments, Randomizer, Seed.
-
-Rules (switches, live: no restart, they also work in a session with friends)
-  Permadeath               a party member whose HP reaches 0 is dead for good: their HP is held
-                           at 0, so Zing, Revive, herbs and the church can't bring them back.
-                           The fallen are written to game\nuzlocke-run.txt, so they stay dead
-                           when the game is started again or an older save is loaded (a game
-                           played alone only; in a session nothing is written). Every other
-                           rule on this page needs this one.
-  The hero's death ends the run     when the hero falls, the whole party falls with them.
-  Soul link                members 1 and 2 (hero + 2nd) and members 3 and 4 fall together.
-  Start a new run          ("Use") empties the list of the fallen. Their HP is whatever
-                           the game has: use an inn or a church. (Deleting nuzlocke-run.txt
-                           does the same when the game is not running.)
-Punishments (switches, on top of Permadeath)
-  Lose half / all of your gold when a party member dies.
-
-Randomizer (launch options: they take effect when the game starts, and every PC of a session
-must start with the same ones; the window offers to restart the game)
-  Random monsters         every kind of monster becomes another kind of about the same level
-                          (metal monsters stay metal), in the field and in battle: what roams is
-                          what you fight. Bosses are not touched.
-  Random skill trees      which ability a skill line gives, and at which skill point cost.
-                          Every ability is still learned exactly once.
-  Random spells           which spell a vocation learns at which level (no spell twice per
-                          vocation).
-  Random stat growth      every stat a vocation gains per level is taken from another vocation's
-                          growth (a different one for each stat); the experience needed stays.
-  Random monster drops    ordinary monsters' common drops are dealt out among the common ones,
-                          the rare drops among the rare ones. Bosses keep theirs.
-  Random shop wares       what shops sell is dealt out among all the shelves.
-  Seed                    one choice: the same seed always gives the same game. Without a choice
-                          the seed is 1. Pick another one before you start a new run.
-
-Examples: "Classic" = Permadeath. "Hardcore" = Permadeath + the hero's death ends the run +
-lose all your gold. "Chaos" = Hardcore + every randomizer. "Co-op" = Permadeath + Soul link.
-What is not here: Pokémon's "catch only the first one in an area", the level cap, set mode
-and "no items in battle" (DQIX has no catching or switching out, and the game's party data
-for levels and the battle menu isn't mapped yet).
+OTHER
+  - The Fun cheats (big head, size, hidden party) put the game back the moment you
+    switch them off.
+  - "Share" copies what you have on as one line of text. A friend copies that line and
+    presses "Import": the same cheats are on for them (what they had on is switched off).
+  - Your save: before the save editor writes it, a copy goes to
+    mods\system\save-backups (the last 30). The cheats themselves change the game while
+    it runs; what you save with them on is saved. Keep copies.
+  - Steam Deck Game Mode: the clipboard, the web pages and updating from inside the game
+    may not work there. Use Desktop Mode for those.
 
 
-WHERE THE CHEATS COME FROM, AND WHY THEY CAN'T BREAK THE GAME
--------------------------------------------------------------
-mods\system\cheats\r4-YDQP.txt (Europe) and r4-YDQE.txt (USA) hold the whole list for the
-game from the community's R4 cheat database (DeadSkullzJr's NDS(i) Cheat Databases):
-216 codes for the European version, 271 for the USA one. To them come the other files in
-mods\system\cheats (made and tried by hand; yours go there too).
+4. UPDATING
+-----------
+The cheats: about 20 seconds after the start the game looks on GitHub (only the request
+itself is sent). When a newer version is out, a box asks whether to update. Yes: save
+first, the game closes, the update is installed and the game starts again. No: you are
+not asked again for that version. The environment variable DQIX_AR_NO_UPDATE_CHECK=1
+switches the check off.
+By hand: run mods\Update.bat (Linux: sh mods/Update.sh) in the game folder, or run the
+installer of a new download. Your settings, switches and save are kept.
 
-An Action Replay code is written for a DS, where it may change anything at any moment.
-Here the game's program is compiled PC code. So before the window shows a code,
-mods\system\tools\catalog.py runs it against a copy of your own ROM's program and sorts it:
+The game: after updating DQIX Enhanced from its own menu on Windows the cheats are put
+back by themselves. On Linux run  sh mods/Apply.sh  in the game folder.
 
-- It only changes the game's data: a live cheat. The window puts it into the game's
-  mailbox, and the game carries it out itself at one fixed point of each frame. A code
-  can only write the DS's main memory, and a code that would loop forever is cut off,
-  so it can't freeze a frame.
-- It changes instructions: a code mod. Every instruction it changes was found in your
-  ROM where the code says it is, and only those words are ever used. The game is built
-  once with a wrapper around every function a code mod touches; while a mod is on, that
-  function runs in the game's own ARM interpreter with the mod's instruction in it. Two
-  mods that change the same instruction differently can't both be on (the window makes
-  them one choice).
-- It can't work here, or can't be checked: it is left out of the window. That is: codes
-  that add a routine of their own to the program or jump somewhere outside its own code,
-  codes whose new instructions write into the program, codes that change program and
-  data together, codes for DS hardware (backlight), codes that don't fit your ROM, and
-  the anti-piracy and Wi-Fi codes (not needed here).
+Why they survive updates: the addresses the cheats use come from your ROM, which never
+changes. The cheats' own part is a few small, marked changes in the game's source, made
+by Apply before the game is built. If a newer game wrote one of those places
+differently, Apply looks for it anyway; if the game then doesn't build, that part is left
+out and you are told which (mods\system\bin\build.log, repatch.txt). It is tried again
+with the next update.
 
-What a program can't check is what a data cheat does to your save: "Max everything"
-codes can make a save odd. That is what "untested" warns about, and what the save copies
-are for.
-
-A newer usrcheat.dat? "mods\system\tools\r4_to_text.py usrcheat.dat YDQP
-mods\system\cheats\r4-YDQP.txt" brings the list up to date; "Apply.bat catalog"
-reads it (then restart the game).
+The download can be checked: its SHA-256 is on the release page
+(PowerShell: (Get-FileHash .\release-X.Y.Z.zip).Hash , Linux: sha256sum ...). The
+installer needs no administrator or root rights.
 
 
-WHY THEY SURVIVE UPDATES
-------------------------
-The game's own program comes from your ROM, and your ROM never changes. So the addresses
-and instructions these cheats use never change either, whatever the developer changes in
-the PC side of the game.
+5. PLAYING WITH FRIENDS (WIRELESS)
+----------------------------------
+Every player needs the cheats installed, in the same version.
 
-- The Cheats tab, its window and the part that carries the cheats out are a handful of
-  small, marked changes in the game's source that Apply.bat makes before the game
-  is built. An update replaces those files; the game's updater runs Apply.bat
-  before it rebuilds, so they are back at once.
-- A code mod that needs a rebuild goes into the game's patches.txt between two marker
-  lines. An update replaces patches.txt; Apply.bat notices
-  (mods\system\bin\built.txt remembers what the built game has in it), puts it back and
-  rebuilds.
-- The update never deletes the mods folder (it only copies new files over the project),
-  so what you switched on stays (mods\system\menu-state.txt).
+In a session every PC runs every player's DS and all must compute the same. So a cheat is
+not written into your PC's memory: it travels with your button presses, and every PC
+carries it out for your DS in the same frame.
 
-
-USA AND EUROPEAN ROMS
----------------------
-Both work. The cheat list is the one for your ROM (its game code, YDQP or YDQE). The
-files in mods\system\cheats serve both: the European ROM is the same program with the
-main code moved by 16 bytes (8 for a little near the start); the data, where the cheats
-write, and the overlays, where most code mods are, are in the same place.
-
-- A code mod file may give its address as in the USA code or as in the European code;
-  either is found. It is checked against your ROM either way.
-- The database lists a few USA codes under the European game. When such a code's
-  instructions are in your ROM 16 bytes further on, it is moved there (its note says
-  so); otherwise it is left out.
-- "system\AR-codes-EU.txt" (or -USA) lists your own files as Action Replay codes for
-  your ROM. Apply.bat writes it again each time.
-
-
-PLAYING WITH FRIENDS (WIRELESS)
--------------------------------
-The cheats work while playing with friends, when every player's game has them built in.
-
-Why that is needed: in a session every PC runs every player's DS, and they must all
-compute exactly the same. So a cheat can't just be written into your PC's memory. It
-travels with your button presses instead: the window hands it to your game, your game
-sends it to the others like a button, and every PC carries it out for your DS in the same
-frame. Code mods switched in the window travel the same way.
-
-What to do:
-1. Give every player this download. Each extracts it and runs Install.bat once.
+1. Give every player this download; each installs it.
 2. Host and join as usual.
-3. Only the host needs to switch cheats on. A friend who joins gets the host's cheats by
-   themselves: while the session runs, their Cheats window shows the host's cheats as
-   switched on and sends them for their own DS (the window says so). Changes the host makes
-   later follow, and a guest can switch any of them off. Their own switches are not
-   touched: when the session ends they are back as they were. Set the environment
-   variable DQIX_AR_NO_HOST_CHEATS=1 to turn the automatic part off.
-   During a session everything that would put the PCs out of sync is greyed out with the
-   reason in the grey line: the options that take effect at the next start and code mods
-   that need a rebuild. Change those before the session. All other cheats can be switched
-   on and off during a session.
+3. Only the host needs to switch cheats on. A friend who joins gets the host's cheats for
+   their own character; changes the host makes follow, and a guest can switch any of them
+   off. Their own switches come back when the session ends. DQIX_AR_NO_HOST_CHEATS=1
+   turns the automatic part off.
+
+During a session, what would put the PCs out of sync is locked (options for the next
+start, code mods that need a rebuild). All other cheats can be switched. "Instant
+loading" only works alone.
 
 Sending takes a moment (a fifth of a second for a short code, a few seconds for the
-"99 of every..." ones); the stylus is lifted while it lasts.
+"99 of every ..." ones); the stylus is lifted while it lasts.
 
-If one player's game doesn't have the cheats in it (or an older version of them: this one
-is version 3), the first cheat puts the session out of sync (the title bar says so).
-Without cheats such a session plays normally.
-
-A code mod that needs a rebuild (none of the shipped ones) would change how the game
-computes: every player would need it the same, or the session goes OUT OF SYNC.
-
-"Instant loading" only works while you play alone. In a session the game keeps the
-cartridge's real timing by itself, so it can't put a session out of sync.
+If one player's game lacks the cheats or has another version, the first cheat puts the
+session out of sync. A broken session is written to mods\system\session-incidents.txt
+with the cheats that were on: send that file when reporting it.
 
 
-MAKE YOUR OWN
--------------
-Live cheat (mods\system\cheats\anything.txt): any Action Replay DS code that writes data.
+6. WHERE THE CHEATS COME FROM, AND HOW THEY ARE CHECKED
+-------------------------------------------------------
+mods\system\cheats\r4-YDQP.txt (Europe) and r4-YDQE.txt (USA) hold the list from the
+community's R4 cheat database (DeadSkullzJr's NDS(i) Cheat Databases): 217 codes for the
+European version, 272 for the USA one. The other files in mods\system\cheats are made by
+hand; yours go there too.
 
-    # name: What the window shows
+An Action Replay code is written for a DS, where it may change anything. Here the game's
+program is compiled PC code. So before a code is offered, it is checked against your own
+ROM:
+
+- It only changes data: a live cheat. The game carries it out at one fixed point of each
+  frame. It can only write the DS's main memory, and a code that would loop forever is
+  cut off.
+- It changes instructions: a code mod. Every instruction must be in your ROM where the
+  code says. While it is on, that one function runs in the game's ARM interpreter with
+  the change in it. Two mods that change the same instruction differently are one choice.
+- It can't work here or can't be checked: left out (own routines, jumps outside the
+  program, self-writing code, DS hardware, codes that don't fit your ROM, anti-piracy and
+  Wi-Fi codes).
+
+These checks can't tell what a data cheat does to your save: "max everything" codes can
+make a save odd.
+
+USA AND EUROPE: both work, with the list for your ROM. The European ROM is the same
+program with the main code moved by a few bytes; a code mod file may give its address as
+in either version and is checked against your ROM. mods\system\AR-codes-EU.txt (or -USA)
+lists your own files as Action Replay codes for your ROM.
+
+A newer usrcheat.dat?
+  mods\system\tools\r4_to_text.py usrcheat.dat YDQP mods\system\cheats\r4-YDQP.txt
+then "Apply.bat catalog" and restart the game.
+
+
+7. MAKE YOUR OWN
+----------------
+A live cheat (mods\system\cheats\anything.txt): any Action Replay DS code that writes
+data.
+
+    # name: What the menu shows
     # mode: always          (a switch; or: once = a "Use" button)
     # about: optional note
     # category: Party       (the page; without it: "Miscellaneous")
     020F6D48 0098967F
 
-Code mod (mods\system\cheats\anything.txt, with "patch" lines):
+A code mod (with "patch" lines):
 
     # name: What it's called
     # enabled: no
@@ -340,33 +261,45 @@ Code mod (mods\system\cheats\anything.txt, with "patch" lines):
     check 021864A4 E3550000              must be there for the mod to apply
     patch 021864A8 E1A00000              (address, new) only together with a check
 
-Most code mods become a switch in the window that works while you play. The few the game
-can't switch live say so in the window; for those, set "# enabled: yes" in the file and
-run Apply.bat.
+Most code mods become a switch that works while you play. The few the game can't switch
+live say so in the menu; for those set "# enabled: yes" in the file and run Apply.bat.
 
 An Action Replay "5XXXXXXX YYYYYYYY" line is a check; the "0XXXXXXX YYYYYYYY" lines after
-it that write instructions are patches. USA or European addresses. Swapping an
-instruction for another (nop, mov, a branch to a place inside the game's code) is safe;
-a jump to code of your own is not, and isn't possible.
+it that write instructions are patches. Swapping an instruction for another (nop, mov, a
+branch to a place inside the game's code) is possible; a jump to code of your own is not.
 
-Run "Apply.bat catalog" after you add or change a file, then restart the game.
-
-
-UNDO EVERYTHING
----------------
-Switch your cheats off in the Cheats window (the Enabled page lists them) and close the game. Set "sync_cheats = no" in
-settings.txt and run "Apply.bat" once: it takes the Cheats tab and everything else
-out of the game's source and rebuilds it. Then delete the mods folder. Your save
-(game\dqix.sav) is never touched.
+Run "Apply.bat catalog" (Linux: sh mods/Apply.sh catalog) after adding or changing a
+file, then restart the game.
 
 
+8. SETTINGS AND FILES
+---------------------
+    mods\Apply.bat, Apply.sh     put the cheats into the game and rebuild what changed.
+                                 The installer and the menu run it for you; run it
+                                 yourself after changing a cheat file.
+    mods\Update.bat, Update.sh   install a newer version
+    mods\settings.txt            sync_cheats = yes / no (no: the game is built without
+                                 the cheats and the Cheats menu)
+    mods\system\                 the cheat lists, translations, your saved switches and
+                                 the save copies
+
+
+9. REMOVE EVERYTHING
+--------------------
+Close the game. Set "sync_cheats = no" in mods\settings.txt and run Apply.bat (Linux:
+sh mods/Apply.sh) once: everything is taken out of the game and it is rebuilt. Then
+delete the mods folder. Your save is never touched.
+
+
+CREDITS
+-------
 Codes: the community's Action Replay codes for DQIX (USA and Europe), from DeadSkullzJr's
 NDS(i) Cheat Databases (gbatemp.net) and as collected at almarsguides.com. The
-"99 of every..." bag cheats, the whole party's HP / MP and the battle HP / MP and
+"99 of every ..." bag cheats, the whole party's HP / MP and the battle HP / MP and
 walk-through-walls mods are from the latter's European list.
 
 Thanks to Duwang2 (github.com/Duwang2): he shared the source of his own DQIX trainer
 (cheats.c) and skill table generator (gen_skills.py), which showed where a character's
-learned spells and abilities are kept, what decides which spells a vocation may use,
-and how buffs and debuffs are laid out in a fighter's memory. "Every vocation can use
-every spell and ability" and "Effects last all battle" are built on that.
+learned spells and abilities are kept, what decides which spells a vocation may use, and
+how buffs and debuffs are laid out in a fighter's memory. "Every vocation can use every
+spell and ability" and "Effects last all battle" are built on that.

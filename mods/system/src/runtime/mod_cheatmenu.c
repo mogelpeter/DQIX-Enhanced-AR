@@ -4,7 +4,7 @@
  *
  *   mod_cheatwin_boot()  at program start (mod_cheats.c): the options for the next start from the state file, a thread that
  *                        (re)sends every cheat that is on, and the look for a newer version
- *   mod_cheatwin_show()  mod_nuzlocke_show()  mod_battle_show()  the menu entries: ask for the menu
+ *   mod_cheatwin_show()  mod_battle_show()  the menu entries: ask for the menu
  *   mod_ui_tick(ui)      once per frame of the window (mod_ui_sdl.h): shows the screens and acts on what was chosen.
  *                        Nothing here waits, so a session with friends goes on while the menu is open.
  *
@@ -216,7 +216,6 @@ static void add_entry(int p, int i, char* seen, const char* indent) {
     int special = p == SPECIAL_ON || p == SPECIAL_SEARCH;
     Ent* e = &g_e[i];
     if (!strcmp(e->kind, "blocked")) return;
-    if (special && is_nz(e)) return;                         /* the Nuzlocke page's entries are not in Enabled or the search */
     if (p != SPECIAL_ON && !who_ok(e)) return;               /* a member / enemy that isn't there */
     if (p == SPECIAL_ON) { if (!ent_on(e)) return; }
     else if (p == SPECIAL_SEARCH) { if (!match_words(e)) return; }
@@ -289,7 +288,7 @@ static void build_top(void) {
     snprintf(right, sizeof right, "%d on", on);
     add_row(R_ENABLED, "Enabled", right);
     for (int i = 0; i < g_npg; i++) {
-        if (!strcmp(g_pg[i], "Nuzlocke") || !strcmp(g_pg[i], "Live battle")) continue;
+        if (!strcmp(g_pg[i], "Live battle")) continue;
         int total = 0, n = 0;
         int has = 0; for (int k = 0; k < g_ne && !has; k++) has = on_page(&g_e[k], g_pg[i]);
         if (!has) continue;
@@ -316,8 +315,7 @@ static int g_cheat_buttons;                       /* S_CHEAT: 2 = [switch, back]
 static int g_asking;                              /* a question that came by itself is on the screen */
 
 void mod_cheatwin_show(void) { g_want = 0; }      /* menu: Cheats > Cheats... */
-void mod_nuzlocke_show(void) { g_want = 1; }      /* menu: Nuzlocke > Settings... */
-void mod_battle_show(void) { g_want = 2; }        /* menu: Cheats > Battle cheats... */
+void mod_battle_show(void) { g_want = 1; }        /* menu: Cheats > Battle cheats... */
 
 static void list_rows(const ModUi* ui, const char* title, int sel, const char* foot) {
     const char** items = (const char**)malloc((size_t)(g_nrows + 1) * sizeof *items);
@@ -354,8 +352,8 @@ static void show(const ModUi* ui) {
         build_page(g_page);
         char title[260];
         if (g_page == SPECIAL_SEARCH) snprintf(title, sizeof title, "Search: %.150s%s", g_query, g_found > SEARCH_MAX ? " (the first 60)" : "");
-        else snprintf(title, sizeof title, "%s", g_mode == 2 ? "Battle cheats" : g_page == SPECIAL_ON ? "Enabled" : g_page >= 0 ? g_pg[g_page] : "Nuzlocke");
-        if (g_mode == 2 && !g_ro.inbattle) { clear_rows(); add_row(R_TEXT, "Not in a battle: these work during a fight", ""); }
+        else snprintf(title, sizeof title, "%s", g_mode == 1 ? "Battle cheats" : g_page == SPECIAL_ON ? "Enabled" : g_page >= 0 ? g_pg[g_page] : "Cheats");
+        if (g_mode == 1 && !g_ro.inbattle) { clear_rows(); add_row(R_TEXT, "Not in a battle: these work during a fight", ""); }
         else if (!g_nrows) add_row(R_TEXT, g_page == SPECIAL_SEARCH ? "Nothing found" : g_page == SPECIAL_ON ? "Nothing is switched on" : "Nothing here now", "");
         list_rows(ui, title, g_sel_page, "A / Enter: switch     B / Esc: back");
         break;
@@ -425,7 +423,7 @@ static void use_now(int i) {
     EnterCriticalSection(&g_cs); send_run(i); LeaveCriticalSection(&g_cs);
     snprintf(g_note, sizeof g_note, "Used: %.150s", g_e[i].name);
 }
-static void open_battle(void) { g_mode = 2; g_page = page_named("Live battle"); g_sel_page = 0; g_screen = S_PAGE; }
+static void open_battle(void) { g_mode = 1; g_page = page_named("Live battle"); g_sel_page = 0; g_screen = S_PAGE; }
 
 /* a row of a page was chosen */
 static void choose_row(int at) {
@@ -551,8 +549,7 @@ void mod_ui_tick(const ModUi* ui) {
         if (!g_loaded) info("Cheats", "The cheat list is missing. Close the game and run mods/Apply.sh in the game folder.", S_NONE);
         else {
             EnterCriticalSection(&g_cs); load_state(); LeaveCriticalSection(&g_cs);
-            if (want == 2) open_battle();
-            else if (want == 1) { g_page = page_named("Nuzlocke"); g_screen = S_PAGE; }
+            if (want == 1) open_battle();
             else g_screen = S_TOP;
         }
         show(ui);
@@ -642,7 +639,7 @@ static void test_run(void) {
     int p = page_named(g_e[idx].cat);
     if (p < 0) { fprintf(stderr, "cheatwin test: no page for %s\n", id); return; }
     int s = sec_of(g_pg[p], &g_e[idx]);
-    if (g_mode != 2 && s >= 0 && !sec_open(s)) { char k[300]; sec_key(s, k, sizeof k); st_set("open", k, 1); }
+    if (g_mode != 1 && s >= 0 && !sec_open(s)) { char k[300]; sec_key(s, k, sizeof k); st_set("open", k, 1); }
     build_page(p);
     if (locked(&g_e[idx])) { fprintf(stderr, "cheatwin test: locked %s\n", id); return; }
     for (int i = 0; i < g_nrows; i++) {
@@ -654,7 +651,7 @@ static void test_run(void) {
         else { apply(idx, 1); fprintf(stderr, "cheatwin test: switched on %s\n", g_test_id); }
         return;
     }
-    if (g_mode == 2) {                                        /* a headless game is in no battle: as the cards do it */
+    if (g_mode == 1) {                                        /* a headless game is in no battle: as the cards do it */
         if (now) { use_now(idx); fprintf(stderr, "cheatwin test: did it now %s\n", id); } else { apply(idx, 1); fprintf(stderr, "cheatwin test: switched on %s\n", id); }
         return;
     }

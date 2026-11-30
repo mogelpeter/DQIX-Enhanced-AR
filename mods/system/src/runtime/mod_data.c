@@ -91,32 +91,6 @@ void mod_each_record(uint8_t* b, uint32_t size, RecFn fn, void* ctx) {
     }
 }
 
-/* Nuzlocke's random encounters (DQIX_MOD_NZ_ENC=1, seed DQIX_MOD_NZ_SEED, see nuzlocke.c): every roamer and companion becomes another
- * ordinary monster of about the same level (a metal monster becomes another metal monster), drawn from the seed. */
-void mod_nz_seed(uint32_t seed, uint32_t salt);
-uint32_t mod_nz_rnd(uint32_t n);
-#define MON_MAX 512
-static struct { uint16_t num; int16_t lvl; } g_mon[MON_MAX];
-static int g_nmon, g_rand, g_metal_on;
-static int mon_level(uint32_t num, int* lvl) {
-    for (int i = 0; i < g_nmon; i++) if (g_mon[i].num == num) { *lvl = g_mon[i].lvl; return 1; }
-    return 0;
-}
-static uint16_t g_swap[4096];
-/* one species becomes one other species, everywhere (so what roams the field and what the battle then starts with agree) */
-static uint32_t pick_monster(uint32_t orig) {
-    int ol; if (!mon_level(orig, &ol)) return orig;
-    int cand[MON_MAX], n = 0;
-    for (int i = 0; i < g_nmon; i++) {
-        int l = g_mon[i].lvl, metal = l == -99, ometal = ol == -99;
-        if (metal != ometal) continue;
-        if (!metal && (l < ol - 8 || l > ol + 8)) continue;
-        cand[n++] = i;
-    }
-    return n ? g_mon[cand[mod_nz_rnd((uint32_t)n)]].num : orig;
-}
-static uint32_t random_monster(uint32_t orig) { return orig < 4096 && g_swap[orig] ? g_swap[orig] : orig; }
-
 static int is_metal(uint32_t mon) {
     for (int i = 0; i < g_nmetal; i++) if (g_metal[i] == mon) return 1;
     return 0;
@@ -124,7 +98,6 @@ static int is_metal(uint32_t mon) {
 
 static void metal_rec(uint8_t* v, uint16_t tag, int cnt, void* ctx) {
     (void)ctx;
-    if (tag == 0x65 && cnt >= 3 && rd32(v + 8) != 0 && g_nmon < MON_MAX) { g_mon[g_nmon].num = (uint16_t)(rd32(v) & 0xFFF); g_mon[g_nmon].lvl = (int16_t)(int32_t)rd32(v + 4); g_nmon++; }
     if (tag == 0x65 && cnt >= 3 && (int32_t)rd32(v + 4) == -99 && g_nmetal < 128) g_metal[g_nmetal++] = (uint16_t)(rd32(v) & 0xFFF);
 }
 
@@ -146,13 +119,6 @@ static void boss_rec(uint8_t* v, uint16_t tag, int cnt, void* ctx) {
 typedef struct { int roam_tag, comp_tag, force; uint8_t* rec[ZMAX]; int roamer[ZMAX]; int n; int changed; } Zone;
 
 static void zone_flush(Zone* z) {
-    if (g_rand && !z->force && !g_metal_on) {
-        for (int i = 0; i < z->n; i++) {
-            uint32_t w = rd32(z->rec[i]), nm = random_monster(w & 0xFFF);
-            if (nm != (w & 0xFFF)) { w = (w & ~0xFFFu) | nm; memcpy(z->rec[i], &w, 4); z->changed++; }
-        }
-        z->n = 0; return;
-    }
     int m = z->force ? z->force : -1;
     for (int i = 0; i < z->n && m < 0; i++)
         if (z->roamer[i] && is_metal(rd32(z->rec[i]) & 0xFFF)) m = (int)(rd32(z->rec[i]) & 0xFFF);
@@ -175,7 +141,6 @@ static void zone_rec(uint8_t* v, uint16_t tag, int cnt, void* ctx) {
 static void build(uint32_t key) {
     g_ready = -1; g_key = key;
     int force = (key & 0x10000u) ? (int)(key & 0xFFF) : 0;
-    g_rand = (key & 0x40000u) != 0; g_metal_on = (key & 1u) != 0; g_nmon = 0;
     for (int i = 0; i < 3; i++) {
         if (!mod_nds_lookup(g_f[i].name, &g_f[i].start, &g_f[i].size)) return;
         free(g_f[i].data);
@@ -189,12 +154,6 @@ static void build(uint32_t key) {
     Zone z;
     g_have_donor = 0; g_mondata_changed = 0;
     if (force) { mod_each_record(g_f[2].data, g_f[2].size, donor_rec, NULL); mod_each_record(g_f[2].data, g_f[2].size, boss_rec, (void*)(uintptr_t)force); }
-    memset(g_swap, 0, sizeof g_swap);
-    if (g_rand) {
-        const char* sd0 = getenv("DQIX_MOD_NZ_SEED"); mod_nz_seed(sd0 && *sd0 ? (uint32_t)strtoul(sd0, NULL, 10) : 1u, 400);
-        for (int i = 0; i < g_nmon; i++) g_swap[g_mon[i].num] = (uint16_t)pick_monster(g_mon[i].num);
-    }
-    { const char* sd = getenv("DQIX_MOD_NZ_SEED"); mod_nz_seed(sd && *sd ? (uint32_t)strtoul(sd, NULL, 10) : 1u, 400); }
     memset(&z, 0, sizeof z); z.roam_tag = 0x67; z.comp_tag = -1; z.force = force;   /* encfld: tag 0x67 roams */
     mod_each_record(g_f[0].data, g_f[0].size, zone_rec, &z); zone_flush(&z);
     int c0 = z.changed;
@@ -205,17 +164,14 @@ static void build(uint32_t key) {
 }
 
 /* card.c, after it filled its buffer with the bytes at ROM address addr */
-void nz_overlay(uint32_t addr, uint32_t len, uint8_t* buf);      /* nuzlocke.c */
 void mod_card_overlay(uint32_t addr, uint32_t len, uint8_t* buf) {
     static int init;
-    nz_overlay(addr, len, buf);
     static uint32_t key;                                  /* 0 off, 1 metal only, 0x10000 + n: everything is monster n */
     if (!init) {
         init = 1;
         const char* f = getenv("DQIX_MOD_FORCE");
         int n = f && !strchr(f, 'b') ? atoi(f) : 0;    /* a boss ("<n>b"): forcebtl.c makes the field battles the boss's, the tables stay */
         key = n > 0 && n < 4096 ? 0x10000u | (uint32_t)n : getenv("DQIX_MOD_METAL") ? 1u : 0u;
-        if (getenv("DQIX_MOD_NZ_ENC") && *getenv("DQIX_MOD_NZ_ENC") == '1') key |= 0x40000u;
     }
     if (!len || !key) return;
     if (!g_ready || g_key != key) build(key);

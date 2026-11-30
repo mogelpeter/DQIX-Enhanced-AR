@@ -30,9 +30,7 @@ static char** g_st; static int g_nst;                /* the state file: lines "<
 static char g_root[MAX_PATH * 2], g_statepath[MAX_PATH * 2];
 static CRITICAL_SECTION g_cs;
 static int g_cs_init, g_loaded;
-/* The window has two faces: the Cheats window (every page but Nuzlocke) and the Nuzlocke window (menu bar: Nuzlocke > Settings...), which shows only the
- * Nuzlocke page. They are the same window and the same state file; each leaves the other's cheats alone (Enabled, search). */
-static int g_mode;                                  /* 0 Cheats, 1 Nuzlocke */
+static int g_mode;                                  /* what is open: 0 the cheats, 1 the battle cheats */
 /* who is really there (mod_cheats.c mod_roster), polled while the menu is open: a cheat for party member 2..4 or for an enemy is shown only
  * while that member / enemy exists; the live battle cheats only in a battle */
 
@@ -50,9 +48,7 @@ static int who_ok(const Ent* e) {
     if (e->who[0] == 'e') return g_ro.inbattle && n >= 0 && n < 6 && g_ro.enemy[n];
     return 1;
 }
-static int in_face(const Ent* e) { return g_mode == 1 ? !strcmp(e->cat, "Nuzlocke") || !strcmp(e->also, "Nuzlocke") : g_mode == 2 ? !strcmp(e->cat, "Live battle") : !(!strcmp(e->cat, "Nuzlocke") || !strcmp(e->also, "Nuzlocke")); }
-static int is_nz(const Ent* e) { return !strcmp(e->cat, "Nuzlocke") || !strcmp(e->also, "Nuzlocke"); }
-static int face_id(const char* id) { return !strncmp(id, "file:cheats/nuzlocke", 20) || !strncmp(id, "launch:nz-", 10) || !strncmp(id, "now:file:cheats/nuzlocke", 24) ? 1 : !strncmp(id, "live:battle:", 12) || !strncmp(id, "now:live:battle:", 16) ? 2 : 0; }
+static int face_id(const char* id) { return !strncmp(id, "live:battle:", 12) || !strncmp(id, "now:live:battle:", 16); }
 
 static char* xdup(const char* s, size_t n) { char* p = (char*)malloc(n + 1); if (!p) return NULL; memcpy(p, s, n); p[n] = 0; return p; }
 
@@ -409,7 +405,7 @@ static int match_words(const Ent* e) { return words_in(e->hay, e->gi >= 0 ? g_g[
 /* a section's title in the battle window: who it is for, as it is now */
 static void sec_label(const char* title, char* out, size_t n) {
     snprintf(out, n, "%s", title);
-    if (g_mode != 2) return;
+    if (g_mode != 1) return;
     int k = !strcmp(title, "Hero") ? 0 : !strncmp(title, "Player ", 7) ? title[7] - '1' : -1;
     if (k >= 0 && k < 4 && g_ro.name[k][0]) snprintf(out, n, "%s \xC2\xB7 %s", title, g_ro.name[k]);
     else if (!strncmp(title, "Enemy ", 6)) { k = title[6] - '1'; if (k >= 0 && k < 6 && g_ro.enemy[k]) snprintf(out, n, "%s \xC2\xB7 %d HP", title, g_ro.enemy_hp[k]); }

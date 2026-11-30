@@ -164,7 +164,16 @@ int mod_cheats_post(const uint16_t* w, int n) {
  * battle fills the battle copy at +0x58 on) and, in a battle, the enemies (HP at 0x022A4638 + n * 0xA4). Read from this console's own memory,
  * only for display: the cheats themselves still travel through the mailbox. */
 typedef struct { int inbattle; uint8_t party[4], enemy[6]; char name[4][12]; int enemy_hp[6]; int hp[4], mp[4], hpmax[4], mpmax[4], enemy_max_hp[6], enemy_max_mp[6]; } ModRoster;
-int mod_in_party(int i);                                       /* nuzlocke.c */
+/* Is the character whose record is number i (0 = the hero, the next ones 0x964 lower) in the party? The game keeps one object per party member at
+ * 0x022BBD10 + k * 0x116C0 whose first word is the address of that member's record. */
+static int mod_in_party(int i) {
+    uint32_t rec = 0x020F54B4u - (uint32_t)i * 0x964u;
+    for (int k = 0; k < 4; k++) {
+        uint32_t w; memcpy(&w, &g_main_ram[(0x022BBD10u + (uint32_t)k * 0x116C0u) & (MAIN_RAM_SIZE - 1)], 4);
+        if (w == rec) return 1;
+    }
+    return 0;
+}
 static uint16_t ram16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
 void mod_roster(ModRoster* r) {
     static int hpseen[4], mpseen[4];                           /* the most HP / MP a member had in this battle (the record has no maximum to read) */
@@ -371,14 +380,6 @@ static void mc_challenges(void) {
  * until challenges.c has the game work them out again, at the start of the next action. */
 uint32_t g_mod_recalc[16]; int g_mod_nrecalc;
 #define MC_SWITCH_RECALC 0x02F5A620u
-/* The Nuzlocke rules (nuzlocke.c): a write to 02F5A5C0 + 4n switches rule n on for this frame (bit n of g_mod_nz); the write to 02F5A5FC is the
- * one-off command "start a new run". */
-uint32_t g_mod_nz;
-void nz_frame(uint32_t flags, int session);
-void nz_command(int cmd);
-void nz_reset(void);
-#define MC_SWITCH_NZ 0x02F5A5C0u
-#define MC_SWITCH_NZ_NEW 0x02F5A5FCu
 /* Code mods that run live (livepatch.c): a write to 02F60000 + 4n says "instruction site n is patched with this word" this frame. */
 int lp_set(uint32_t addr, uint32_t word);
 void lp_clear(void);
@@ -452,8 +453,6 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         return 1;
     }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_REVIVE) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_revive(w); return 1; }
-    if ((a & 0x0FFFFFFFu) == MC_SWITCH_NZ_NEW) { nz_command(1); return 1; }
-    if ((a & 0x0FFFFFFFu) >= MC_SWITCH_NZ && (a & 0x0FFFFFFFu) < MC_SWITCH_NZ + 0x3C) { g_mod_nz |= 1u << (((a & 0x0FFFFFFFu) - MC_SWITCH_NZ) >> 2); return 1; }
     if (n == 4 && (a & 0x0FFFFFFFu) >= MC_LP_BASE && (a & 0x0FFFFFFFu) < MC_LP_BASE + 0x10000u) { uint32_t w; memcpy(&w, in, 4);
         if (w == 0xE3A00FFFu) w = (g_frame & 1) ? 0xE3A00003u : 0xE3A00002u;     /* movement speed x1.25: the game's speed is a whole number of half steps (x1 = 2, x1.5 = 3), so it alternates 2 and 3 every frame: 2.5 on average = x1.25 */
         return lp_set(a & 0x0FFFFFFFu, w); }
@@ -489,7 +488,6 @@ static void mc_forget_undo(int undo) {
     g_mod_vanish = 0;
     g_mod_tension = g_mod_coup = g_mod_combo = 0;
     g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = 0;
-    g_mod_nz = 0;
     lp_clear();
     g_vanish_armed = g_vanish_prev = 0;
 }
@@ -613,7 +611,6 @@ static void mc_sync(void) {
     if (ses != last_ses || g_frame < last_frame) {
         mc_forget();
         hc_publish();
-        nz_reset();
         if (g_box) { g_box->rd = g_box->wr; g_box->gen++; }
         last_ses = ses;
     }
@@ -667,7 +664,6 @@ uint32_t mod_cheats_in(uint32_t v) {
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);      /* and its legacy boss levels these */
     g_mod_tension = g_mod_coup = g_mod_combo = 0;        /* "Always high tension", "Always 4-hit combo" / "Coup de Grace always ready" set their members again below */
     g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = 0;     /* the Challenges page's switches too */
-    g_mod_nz = 0;                                        /* the Nuzlocke rules that are on set their bits again below */
     lp_clear();                                          /* the live code mods below set their sites again while they are on */
     g_vanish_armed = 0;
     int keys = (int)(v & 0xFFF);                         /* this console's buttons this frame: the same on every PC */
@@ -690,7 +686,6 @@ uint32_t mod_cheats_in(uint32_t v) {
         if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: vanish %s at frame %llu\n", g_mod_vanish ? "on" : "off", (unsigned long long)g_frame);
         g_vanish_prev = g_mod_vanish;
     }
-    nz_frame(g_mod_nz, session_running());               /* the Nuzlocke rules (nuzlocke.c) */
     if (g_box) g_box->done = g_done;
     return v;
 }

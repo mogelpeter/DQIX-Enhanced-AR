@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-11-30 (88)  Nuzlocke removed, readmes reworked
+
+- The unfinished **Nuzlocke** mode, switched off since the first release, is taken out completely: its game code, menu, randomizers, cheat files and tests. A game that was patched before loses the old file at the next `Apply` and is rebuilt.
+- Leftovers of the old **Plugins** tab (never part of a release) are taken out of the patcher and a test.
+- `README.md`, `USER GUIDE.txt` and the zip's `README.txt` are rewritten: current pages and cheats, Linux and the Steam Deck throughout, no removed features.
+- Fixed the explanation of **Battle any monster you want** in the game: it said a restart was needed, but the choice works at once.
+
 ## 2026-11-30 (87)  Linux: the cheat mailbox can't be planted by another user
 - `/dev/shm` is writable by every user of a PC and the mailbox's name can be guessed; a block already there was reused whatever its owner or rights. Now it is removed at the start, made new (`O_EXCL`), and only used when it belongs to this user and is closed to others.
 - Checked: `test_mailbox_linux.py` (seen failing first), then the Linux tests again. Windows code unchanged.

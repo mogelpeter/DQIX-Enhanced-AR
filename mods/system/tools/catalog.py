@@ -64,7 +64,7 @@ PAGES = [
     (r"miscellaneous", "Miscellaneous", ""),
     (r"backlight|wfc|wi-?fi", "System", ""),
 ]
-PAGE_ORDER = ["Speed & comfort", "Camera", "Experience & gold", "Party", "Battle", "Challenges", "Items", "Treasure maps", "Nuzlocke", "Live battle", "Alchemy", "World",
+PAGE_ORDER = ["Speed & comfort", "Camera", "Experience & gold", "Party", "Battle", "Challenges", "Items", "Treasure maps", "Live battle", "Alchemy", "World",
               "Unlocks", "Records & quests", "Fun", "Miscellaneous"]
 
 # cheats that belong on another page than their folder's (matched against name, shown name and the choice's title)
@@ -85,10 +85,6 @@ SECTIONS = {
               ("Player 3", r"\bp3\b|player 3"),
               ("Player 4", r"\bp4\b|player 4"),
               ("Other", r".")],
-    "Nuzlocke": [("Rules", r"permadeath|ends the run|soul link|new run"),
-                 ("Punishments", r"lose|penalty"),
-                 ("Randomizer", r"random"),
-                 ("Seed", r"seed")],
     "Live battle": [("Hero", r"\bp1\b"), ("Player 2", r"\bp2\b"), ("Player 3", r"\bp3\b"), ("Player 4", r"\bp4\b"),
                     ("Enemy 1", r"\be1\b"), ("Enemy 2", r"\be2\b"), ("Enemy 3", r"\be3\b"), ("Enemy 4", r"\be4\b"), ("Enemy 5", r"\be5\b"), ("Enemy 6", r"\be6\b")],
     "Battle": [("Party buffs", r"."),
@@ -133,26 +129,6 @@ LAUNCH = [
     ("launch:metal", "Metal slimes only, in the areas that have them", "DQIX_MOD_METAL=1",
      "In every area where metal monsters live, only metal monsters appear. Areas without them stay as they are. The game reads this once when it starts.", "Battle", ""),
 ]
-
-# The Nuzlocke page (src/runtime/nuzlocke.c). The rules are live cheats (cheats/nuzlocke-*.txt, switch addresses 02F5A5C0 + 4n). The randomizers
-# change the cartridge's tables when the game starts, so they are launch options for every PC ("All players"); the seed is one choice.
-NZ_STATUS = "untested"
-NZ_LAUNCH = [
-    ("launch:nz-enc", "Random monsters in the field and in battle", "DQIX_MOD_NZ_ENC=1",
-     "Every kind of monster becomes another kind of about the same level (metal monsters stay metal), everywhere: what you see roaming is what you fight. Bosses are not touched. The seed below decides which."),
-    ("launch:nz-skills", "Random skill trees", "DQIX_MOD_NZ_SKILLS=1",
-     "Which ability a skill line gives is dealt out again: every ability is still learned once, but in another skill line and at another skill point cost."),
-    ("launch:nz-spells", "Random spells for every vocation", "DQIX_MOD_NZ_SPELLS=1",
-     "Which spell a vocation learns at which level is dealt out again (no vocation gets one twice)."),
-    ("launch:nz-growth", "Random stat growth per vocation", "DQIX_MOD_NZ_GROWTH=1",
-     "Every stat a vocation gains per level is taken from another vocation's growth (a different one for every stat). The experience you need is not changed."),
-    ("launch:nz-drops", "Random monster drops", "DQIX_MOD_NZ_DROPS=1",
-     "What ordinary monsters drop is dealt out again: common drops among the common ones, rare drops among the rare ones. Bosses keep theirs."),
-    ("launch:nz-shops", "Random shop wares", "DQIX_MOD_NZ_SHOPS=1",
-     "The items shops sell are dealt out again among all the shops' shelves."),
-]
-NZ_SEEDS = 24
-
 
 # The live battle window (Cheats > Battle cheats...): per party member and per enemy, shown only while that member / enemy is really there. The
 # addresses are the same in the USA and the European game (the R4 lists of both write them). A party member's record is at PARTY0 - i * 0x964 (his
@@ -1363,16 +1339,6 @@ def build(root):
                                     + [(LEGSTAT_SWITCH + 4 * i, w) for i, w in enumerate(words)],
                                     keys=[], reason="", file="", on=False, patch=[], env="", option=mname, also=""))
 
-    # ---- the Nuzlocke randomizers: one launch option each, and the seed as one choice
-    if acm.NUZLOCKE_ENABLED:
-        for lid, name, env, note in NZ_LAUNCH:
-            entries.append(dict(id=lid, name=name, note=note, cat="Nuzlocke", group="", kind="launch", status=NZ_STATUS,
-                                mode="", ops=[], keys=[], reason="", file="", on=False, patch=[], env=env, option=name, also=""))
-        gid = "group:nz-seed"
-        groups.append(dict(id=gid, cat="Nuzlocke", title="Seed", note="Which game the randomizers make. Without a choice the seed is 1. The same seed always gives the same game; pick another one before you start a new run.", kind="launch"))
-        for n in range(1, NZ_SEEDS + 1):
-            entries.append(dict(id=f"launch:nz-seed:{n}", name=f"Seed {n}", note="", cat="Nuzlocke", group=gid, kind="launch", status=NZ_STATUS,
-                                mode="", ops=[], keys=[], reason="", file="", on=False, patch=[], env=f"DQIX_MOD_NZ_SEED={n}", option=f"Seed {n}", also=""))
     # ---- a button on the Battle page that opens the battle window (the cards); kind "ui": no code, the window opens the window
     entries.append(dict(id="ui:battle-window", name="Battle window", option="Battle window", note="A window with a card for every party member and enemy in the fight, and big buttons for buffs and debuffs.",
                         cat="Battle", group="", kind="ui", status="tested", mode="once", ops=[], keys=[], reason="", file="", on=False, patch=[], env="", also=""))
