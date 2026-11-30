@@ -51,13 +51,17 @@ def now(root):
         pass
     # the game's own files the mods patch (with their places in them), its version and its menu numbers: an update of the game
     # changes them, and then Apply.bat has to build (repatch.py leaves out a place the new game doesn't build with)
-    for name in ("input.c", "card.c", "menu_win32.c", "frontend_sdl.c", "update.c", "session.c", "version.h", "menu.h"):
+    for name in ("input.c", "card.c", "menu_win32.c", "menu_items.c", "frontend_sdl.c", "update.c", "session.c", "version.h", "menu.h"):
         try:
             h.update(open(os.path.join(root, "runtime", name), "rb").read().replace(b"\r\n", b"\n"))
         except OSError:
             h.update(b"?")
     ids = [m.group(1) for m in re.finditer(r"^# (\S+) \| ", block, flags=re.M)]
     return h.hexdigest(), ids
+
+
+def game_name():
+    return "dqix" if os.environ.get("DQIX_MODS_PLATFORM", sys.platform).startswith("linux") else "dqix.exe"
 
 
 def editor(root, what):
@@ -96,7 +100,7 @@ def main():
         built = open(path, encoding="utf-8").readline().split()[1]
     except (OSError, IndexError):
         built = ""
-    if built != stamp or not os.path.isfile(os.path.join(root, "game", "dqix.exe")):
+    if built != stamp or not os.path.isfile(os.path.join(root, "game", game_name())):
         return 10
     return 0
 

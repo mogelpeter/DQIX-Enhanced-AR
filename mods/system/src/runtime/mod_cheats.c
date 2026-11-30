@@ -30,6 +30,9 @@
  *                                only put those back at the next battle or map change)
  * with each op as four words (address low, high, value low, high).
  */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE                    /* dl_iterate_phdr */
+#endif
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +43,11 @@
 #include "ar_engine.h"
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <link.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 #define MC_MAGIC   0x43584451u         /* "DQXC" */
@@ -86,6 +94,46 @@ __attribute__((constructor)) static void mc_start(void) {
         mod_cheatwin_boot();
     }
 }
+#else
+/* a named block of memory of this process (/dev/shm): the other players' consoles in it (copies of dqixcore.so) and the tests find it by the name */
+static void* shared_block(const char* what, size_t size) {
+    char name[64]; snprintf(name, sizeof name, "/dqix-mod-%s-%ld", what, (long)getpid());
+    int fd = shm_open(name, O_CREAT | O_RDWR, 0600);
+    if (fd < 0) return NULL;
+    void* p = ftruncate(fd, (off_t)size) ? MAP_FAILED : mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    return p == MAP_FAILED ? NULL : p;
+}
+static void shared_gone(void) {
+    char name[64];
+    snprintf(name, sizeof name, "/dqix-mod-cheats-%ld", (long)getpid()); shm_unlink(name);
+    snprintf(name, sizeof name, "/dqix-mod-hostcheats-%ld", (long)getpid()); shm_unlink(name);
+}
+static void mc_start_here(void) {
+    McBox* b = (McBox*)shared_block("cheats", sizeof(McBox));
+    if (!b) return;
+    memset(b, 0, sizeof *b);
+    b->version = MC_VERSION; b->magic = MC_MAGIC;
+    g_box = b;
+    atexit(shared_gone);
+    {   /* the cheat menu (mod_cheatmenu.c): its options for this start, and the thread that sends the cheats that are on */
+        void mod_cheatwin_boot(void);
+        mod_cheatwin_boot();
+    }
+}
+/* is this code part of the program itself (the first object the loader lists), not of a copy of dqixcore.so? 2 yes, 1 no */
+static int in_program(struct dl_phdr_info* info, size_t size, void* mine) {
+    uintptr_t at = (uintptr_t)mine;
+    (void)size;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        uintptr_t a = (uintptr_t)(info->dlpi_addr + info->dlpi_phdr[i].p_vaddr);
+        if (info->dlpi_phdr[i].p_type == PT_LOAD && at >= a && at < a + info->dlpi_phdr[i].p_memsz) return 2;
+    }
+    return 1;
+}
+__attribute__((constructor)) static void mc_start(void) {
+    if (dl_iterate_phdr(in_program, (void*)(uintptr_t)&mc_start_here) == 2) mc_start_here();
+}
 #endif
 
 /* The in-emulator Cheats window (mod_cheatwin.c, its own thread) puts messages into the same ring the external cheat
@@ -97,6 +145,8 @@ int mod_cheats_post(const uint16_t* w, int n) {
     for (int i = 0; i < n; i++) g_box->ring[(wr + (uint32_t)i) % MC_RING] = w[i];
 #ifdef _WIN32
     MemoryBarrier();
+#else
+    __sync_synchronize();
 #endif
     g_box->wr = wr + (uint32_t)n;
     return 1;
@@ -464,7 +514,9 @@ static HostCheats* hc_open(void) {
     m = (HostCheats*)MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(HostCheats));
     return m;
 #else
-    return NULL;
+    static HostCheats* m;
+    if (!m) m = (HostCheats*)shared_block("hostcheats", sizeof(HostCheats));
+    return m;
 #endif
 }
 static void hc_publish(void) {
@@ -483,6 +535,8 @@ static void hc_publish(void) {
     m->used = o; m->n = n;
 #ifdef _WIN32
     MemoryBarrier();
+#else
+    __sync_synchronize();
 #endif
     m->seq++;
 }
@@ -615,7 +669,7 @@ uint32_t mod_cheats_in(uint32_t v) {
         g_journal = NULL;
     }
     {   /* test hook DQIX_TEST_DESYNC=frame: this PC's own console changes a byte of its RAM outside the input stream at that frame, so the PCs drift apart
-         * (tests/test_session_break.py checks that the break is noticed, logged and offered a Reconnect) */
+         * (tests/test_session_break.py checks that the break is noticed and logged) */
         static long at = -2;
         if (at == -2) { const char* e = getenv("DQIX_TEST_DESYNC"); at = e ? atol(e) : -1; }
         if (at >= 0 && (long)g_frame == at && !session_hidden() && session_running()) g_main_ram[0x00340000u & (MAIN_RAM_SIZE - 1)] ^= 0x55;

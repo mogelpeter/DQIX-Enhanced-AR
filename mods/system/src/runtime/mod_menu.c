@@ -68,8 +68,99 @@ int mod_open_url(const char* url) {
 }
 #else
 #include <stdint.h>
-int mod_editor_launch(const char* tab) { (void)tab; return 0; }
-int mod_editor_take(uint8_t* ed, uint32_t* en, uint8_t* base, uint32_t* bn) { (void)ed; (void)base; *en = *bn = 0; return 0; }
-void mod_editor_result(const char* r) { (void)r; }
-int mod_open_url(const char* url) { (void)url; return 0; }
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+/* the folder with BUILD.sh: .../game/dqix -> ... */
+static int project_dir(char* out, size_t n) {
+    ssize_t k = readlink("/proc/self/exe", out, n - 1);
+    if (k <= 0) return 0;
+    out[k] = 0;
+    for (int up = 0; up < 2; up++) { char* s = strrchr(out, '/'); if (!s || s == out) return 0; *s = 0; }
+    return 1;
+}
+/* a program of its own that goes on by itself (the game doesn't wait for it and gets nothing back) */
+static int start(const char* const* argv) {
+    pid_t c = fork();
+    if (c < 0) return 0;
+    if (!c) {
+        if (fork() == 0) {
+            setsid();
+            for (int fd = 3; fd < 1024; fd++) close(fd);
+            execvp(argv[0], (char* const*)argv);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    waitpid(c, NULL, 0);
+    return 1;
+}
+static int on_path(const char* name) {
+    const char* p = getenv("PATH");
+    while (p && *p) {
+        const char* e = strchr(p, ':');
+        char f[1200]; snprintf(f, sizeof f, "%.*s/%s", e ? (int)(e - p) : (int)strlen(p), p, name);
+        if (!access(f, X_OK)) return 1;
+        p = e ? e + 1 : NULL;
+    }
+    return 0;
+}
+
+/* the save editor: its helper (mods/system/tools/editor_host.py, no window) serves the editor and opens it in the browser;
+ * the game keeps running. Export in the editor hands the save to the game (mod_editor_take below). 1 if it was started */
+int mod_editor_launch(const char* tab) {
+    char root[1000], script[1200], py[1200];
+    if (!project_dir(root, sizeof root)) return 0;
+    snprintf(script, sizeof script, "%s/mods/system/tools/editor_host.py", root);
+    if (access(script, R_OK)) return 0;
+    snprintf(py, sizeof py, "%s/build-tools/env/bin/python3", root);         /* the game's own build tools, else the system's */
+    if (access(py, X_OK)) snprintf(py, sizeof py, "python3");
+    const char* argv[] = { py, script, root, "--editor", tab, NULL };
+    return start(argv);
+}
+
+/* Export in the editor while the game runs: the helper puts the edited save in mods/system/bin/editor-export.sav (and the
+ * save it handed the editor in editor-loaded.sav); the game looks for it (mod_editor_waiting, mod_ui_sdl.h), takes the files
+ * here (they are gone afterwards) and answers in editor-export.txt: ok, cancel, session, bad, nobackup. */
+static int editor_file(const char* name, char* out, size_t n) {
+    char root[1000];
+    if (!project_dir(root, sizeof root)) return 0;
+    snprintf(out, n, "%s/mods/system/bin/%s", root, name);
+    return 1;
+}
+int mod_editor_waiting(void) {
+    char p[1200];
+    return editor_file("editor-export.sav", p, sizeof p) && !access(p, F_OK);
+}
+static uint32_t editor_read(const char* name, uint8_t* buf) {
+    char p[1200];
+    if (!editor_file(name, p, sizeof p)) return 0;
+    FILE* f = fopen(p, "rb");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, 0x10000, f);
+    fclose(f);
+    remove(p);
+    return (uint32_t)n;
+}
+int mod_editor_take(uint8_t* ed, uint32_t* en, uint8_t* base, uint32_t* bn) {
+    *en = editor_read("editor-export.sav", ed);
+    *bn = editor_read("editor-loaded.sav", base);
+    return *en != 0;
+}
+void mod_editor_result(const char* r) {
+    char p[1200];
+    if (!editor_file("editor-export.txt", p, sizeof p)) return;
+    FILE* f = fopen(p, "wb");
+    if (f) { fputs(r, f); fclose(f); }
+}
+
+/* a web page in the browser */
+int mod_open_url(const char* url) {
+    if (!on_path("xdg-open")) return 0;
+    const char* argv[] = { "xdg-open", url, NULL };
+    return start(argv);
+}
 #endif

@@ -164,13 +164,20 @@ ACT_PATCHED = ACT_BEGIN + r"""
         int mod_editor_launch(const char* tab), mod_open_url(const char* url);
         if (id == 9361) {
             info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
+#ifndef _WIN32
+                "Cheats... opens the cheat list: every cheat is a switch (a controller, the keyboard or the mouse), and it works as soon as you are back "
+                "in the game (no restart, no rebuild). Pick one of several (experience x2, x4...) where the list says so.\n\n"
+                "Save editor opens your save in the editor website; Export there puts the edited save into the game, which starts again with it. Treasure maps opens the map search website.\n\n"
+                "Your save is not touched by the cheats (copies go to mods/system/save-backups). After an update of the game run mods/Apply.sh: it puts this menu back.", g_win);
+#else
                 "Cheats... opens the cheat list in a window of its own: every cheat is a switch, and it works at once while you play "
                 "(no restart, no rebuild). Pick one of several (experience x2, x4...) where the list says so.\n\n"
                 "Save editor opens your save in the editor website; Export there puts the edited save into the game, which starts again with it. Treasure maps opens the map search website.\n\n"
                 "Your save is not touched by the cheats (copies go to mods\system\save-backups). Updating the game from the Help menu keeps this tab.", g_win);
+#endif
             break;
         }
-        if (id == 9362) { if (!mod_editor_launch("party")) info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The editor couldn't be started: the editor helper is missing. Run Install.bat again.", g_win); break; }
+        if (id == 9362) { if (!mod_editor_launch("party")) info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The editor couldn't be started: the editor helper is missing. Run Install.bat (Linux: Install.sh) again.", g_win); break; }
         if (id == 9363) { if (!mod_open_url("https://dqix.github.io/Grotto-Searcher/")) info_box(SDL_MESSAGEBOX_ERROR, "Treasure maps", "The browser couldn't be opened. The page is https://dqix.github.io/Grotto-Searcher/", g_win); break; }
         mod_cheatwin_show();
         break;
@@ -224,36 +231,56 @@ FAST_PATCHED = FAST_BEGIN + """    } else {   /* tests: DQIX_FAST=1 also lifts t
 # (file in runtime/, the lines as the game has them, with the mods, first marker line, what it is)
 # The marker lines (*_BEGIN, WRAP_BEGIN) are found by their exact text in games that already have them: never reword
 # them (they still name "Play with mods.bat", the patcher's old name), or those games keep an orphaned block.
-RELAY_BEGIN = "    /* >>> mods: reconnect keeps the relay code (mods/tools/apply_runtime_mod.py; an update removes this, Play with mods.bat puts it back) */\n"
-RELAY_ORIGINAL = """\
-        relay_new_code(code, sizeof code);
+# Linux (and the Steam Deck): there is no menu bar, the Cheats entry is in the in-game menu and the cheat menu is made of that
+# menu's own lists (mod_cheatmenu.c, mod_ui_sdl.h). These places are put in on Linux only (LINUX_KEYS).
+UI_BEGIN = "    /* >>> mods: the cheat menu in the window (mods/tools/apply_runtime_mod.py; an update removes this, Apply.sh puts it back) */\n"
+UI_ORIGINAL = """\
+void frontend_frame(void) {
+    if (g_hidden) { sound_discard(); return; }
 """
-RELAY_PATCHED = RELAY_BEGIN + """\
-        {   /* Reconnect (the Cheats window) starts the host again with the code the friends already have */
-            const char* keep = getenv("DQIX_RELAY_CODE");
-            if (keep && *keep) snprintf(code, sizeof code, "%.15s", keep); else relay_new_code(code, sizeof code);
-        }
-""" + END
+UI_PATCHED = UI_BEGIN + """\
+#ifndef _WIN32
+#include "mod_ui_sdl.h"
+#endif
+""" + UI_ORIGINAL + END
 
-JOIN1_BEGIN = "    /* >>> mods: reconnect joins again until the host is back (mods/tools/apply_runtime_mod.py; an update removes this, Play with mods.bat puts it back) */\n"
-JOIN1_ORIGINAL = """\
-        if (!relay_join_start(code, &lp, why, sizeof why)) { news("%s", why); g_state = 5; }
+TICK_BEGIN = "    /* >>> mods: the cheat menu, once per frame (mods/tools/apply_runtime_mod.py; an update removes this, Apply.sh puts it back) */\n"
+TICK_ORIGINAL = """\
+        if (ingame_menu_is_open()) {                          /* the game waits while it is open (playing with friends: it goes on) */
 """
-JOIN1_PATCHED = JOIN1_BEGIN + """\
-        if (!({ int tr_ = getenv("DQIX_JOIN_RETRY") ? atoi(getenv("DQIX_JOIN_RETRY")) : 0, ok_;     /* Reconnect: the host needs a few seconds to be back */
-                while (!(ok_ = relay_join_start(code, &lp, why, sizeof why)) && tr_-- > 0) sleep_ms(2000);
-                ok_; })) { news("%s", why); g_state = 5; }
-""" + END
+TICK_PATCHED = TICK_BEGIN + """\
+#ifndef _WIN32
+        mod_ui_frame();
+#endif
+""" + TICK_ORIGINAL + END
 
-JOIN2_BEGIN = "    /* >>> mods: reconnect joins again until the host is back, direct (mods/tools/apply_runtime_mod.py; an update removes this, Play with mods.bat puts it back) */\n"
-JOIN2_ORIGINAL = """\
-        if (!start_join(a, port)) { g_state = 5; }
+LOOP_BEGIN = "    /* >>> mods: the cheat menu, while the in-game menu holds the game (mods/tools/apply_runtime_mod.py; an update removes this, Apply.sh puts it back) */\n"
+LOOP_ORIGINAL = """\
+                if (alone && ingame_menu_is_open()) { present(); SDL_Delay(15); }
 """
-JOIN2_PATCHED = JOIN2_BEGIN + """\
-        if (!({ int tr_ = getenv("DQIX_JOIN_RETRY") ? atoi(getenv("DQIX_JOIN_RETRY")) : 0, ok_;
-                while (!(ok_ = start_join(a, port)) && tr_-- > 0) sleep_ms(2000);
-                ok_; })) { g_state = 5; }
-""" + END
+LOOP_PATCHED = LOOP_BEGIN + """\
+#ifndef _WIN32
+                mod_ui_frame();
+#endif
+""" + LOOP_ORIGINAL + END
+
+ITEMS_BEGIN = "    /* >>> mods: Cheats in the in-game menu (mods/tools/apply_runtime_mod.py; an update removes this, Apply.sh puts it back) */\n"
+ITEMS_ORIGINAL = """\
+    SUB("&Help"),
+"""
+ITEMS_PATCHED = ITEMS_BEGIN + """\
+#ifndef _WIN32
+    SUB("&Cheats"),                          /* 9360-9363, 9367, 9368: handled in frontend_sdl.c, mod_cheatmenu.c */
+        IT(9360, "&Cheats...", NULL),
+        IT(9367, "&Battle cheats...", NULL),
+        IT(9362, "&Save editor...", NULL),
+        IT(9363, "&Treasure maps...", NULL),
+        SEP,
+        IT(9361, "&What is this?", NULL),
+        IT(9368, "Check for &update...", NULL),
+    END,
+#endif
+""" + ITEMS_ORIGINAL + END
 
 SITES = [
     ("input.c", INPUT_ORIGINAL, INPUT_PATCHED, INPUT_BEGIN, "Cheats with friends"),
@@ -263,14 +290,17 @@ SITES = [
     ("frontend_sdl.c", ACT_ORIGINAL, ACT_PATCHED, ACT_BEGIN, "Cheats tab: what it does"),
     ("update.c", UPD_ORIGINAL, UPD_PATCHED, UPD_BEGIN, "Cheats stay after an update of the game"),
     ("frontend_sdl.c", FAST_ORIGINAL, FAST_PATCHED, FAST_BEGIN, "Fast test runs without a window"),
-    ("session.c", RELAY_ORIGINAL, RELAY_PATCHED, RELAY_BEGIN, "Reconnect: the same relay code"),
-    ("session.c", JOIN1_ORIGINAL, JOIN1_PATCHED, JOIN1_BEGIN, "Reconnect: joining again (relay)"),
-    ("session.c", JOIN2_ORIGINAL, JOIN2_PATCHED, JOIN2_BEGIN, "Reconnect: joining again (direct)"),
+    ("frontend_sdl.c", UI_ORIGINAL, UI_PATCHED, UI_BEGIN, "Cheat menu: in the window"),
+    ("frontend_sdl.c", TICK_ORIGINAL, TICK_PATCHED, TICK_BEGIN, "Cheat menu: every frame"),
+    ("frontend_sdl.c", LOOP_ORIGINAL, LOOP_PATCHED, LOOP_BEGIN, "Cheat menu: while the menu is open"),
+    ("menu_items.c", ITEMS_ORIGINAL, ITEMS_PATCHED, ITEMS_BEGIN, "Cheats in the in-game menu"),
 ]
-NEEDS_INPUT = {"data", "act", "menu"}                               # they call the mods' own files, which come with "input" (the menu entry opens the window: without them it would do nothing)
-SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "relay", "join1", "join2"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
+LINUX_KEYS = {"ui", "uitick", "uiloop", "items"}              # the Linux cheat menu's places
+NEEDS_INPUT = {"data", "act", "menu"} | LINUX_KEYS                               # they call the mods' own files, which come with "input" (the menu entry opens the window: without them it would do nothing)
+SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "ui", "uitick", "uiloop", "items"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
 VARIANTS = {"menu": [(MENU2_ORIGINAL, MENU2_PATCHED, MENU2_BEGIN)]}    # other forms of a place: tried after the first one
-FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "nuzlocke.c", "mod_control.c"]       # belong to the first site
+FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "nuzlocke.c", "mod_control.c",
+         "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h"]                                 # belong to the first site
 MENU_FILES = ["mod_menu.c"]                                  # belong to the "what it does" site (frontend_sdl.c)
 GONE = ["mod_plugins.c", "dqix_plugin.h"]                   # files of earlier versions of the mods: taken out of runtime/ again
 
@@ -283,6 +313,37 @@ def read(path):
 def write(path, text):
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
+
+
+# places of earlier versions of the mods, taken out of the game's files again: (file, the marker line's words, the game's own lines)
+RETIRED = [
+    ("session.c", "reconnect keeps the relay code", "        relay_new_code(code, sizeof code);\n"),
+    ("session.c", "reconnect joins again until the host is back",
+     '        if (!relay_join_start(code, &lp, why, sizeof why)) { news("%s", why); g_state = 5; }\n'),
+    ("session.c", "reconnect joins again until the host is back, direct", "        if (!start_join(a, port)) { g_state = 5; }\n"),
+]
+
+
+def retire(root):
+    """-> changed"""
+    changed = False
+    for name, words, original in RETIRED:
+        path = os.path.join(root, "runtime", name)
+        if not os.path.isfile(path):
+            continue
+        text = read(path)
+        nl = "\r\n" if "\r\n" in text else "\n"
+        block = r"[ \t]*/\* >>> mods: " + re.escape(words) + r" \(mods/.*?/\* <<< mods \*/\r?\n"
+        new = re.sub(block, lambda m: original.replace("\n", nl), text, flags=re.S)
+        if new != text:
+            write(path, new)
+            changed = True
+    return changed
+
+
+def is_linux():
+    """the platform the game is built for: this one (DQIX_MODS_PLATFORM: tests)"""
+    return os.environ.get("DQIX_MODS_PLATFORM", sys.platform).startswith("linux")
 
 
 def wanted(root):
@@ -600,7 +661,7 @@ def main():
         print("   No runtime\\input.c here: is this the DQIX Enhanced folder?", root)
         return 1
     on = wanted(root)
-    changed = False
+    changed = retire(root)
     if len(sys.argv) > 3 and sys.argv[2] == "--off":     # repatch.py: a build failed on these places
         off = off_list(root)
         for key in sys.argv[3].split(","):
@@ -612,6 +673,8 @@ def main():
     off = off_list(root)
     fresh = {}
     for key, fp in off.items():                          # a place stays out only while the game's file is the one the build failed with
+        if key not in SITE_KEYS and key != "wrap":       # a place an earlier version of the mods had
+            continue
         name = SITES[SITE_KEYS.index(key)][0] if key in SITE_KEYS else "wrap.txt"
         pp = os.path.join(root, "runtime", name) if key in SITE_KEYS else os.path.join(root, name)
         now = (pristine_of(root, name) if key in SITE_KEYS else read(pp)) if os.path.isfile(pp) else None
@@ -623,8 +686,10 @@ def main():
         write_off_list(root, fresh)
     off = fresh
     on_keys = {k for k in SITE_KEYS if on and k not in off}
+    if not is_linux():
+        on_keys -= LINUX_KEYS
     if "act" not in on_keys:
-        on_keys.discard("menu")                          # the Cheats entry without what it does would be an entry that does nothing
+        on_keys -= {"menu"} | LINUX_KEYS                 # the Cheats entry without what it does would be an entry that does nothing
     report, states = [], {}
     for name in dict.fromkeys(n for n, *_ in SITES):     # (input.c first: the places below call into its files)
         did, st = patch_file(root, name, on_keys, report)
@@ -632,11 +697,13 @@ def main():
         states.update(st)
         if states.get("input") != "on":
             on_keys -= NEEDS_INPUT
+        if "ui" in states and states["ui"] != "on":      # (menu_items.c comes after frontend_sdl.c)
+            on_keys.discard("items")
     for i, (name, original, patched, begin, what) in enumerate(SITES):
         state = states.get(SITE_KEYS[i], "unknown")
         if state == "off" and on and SITE_KEYS[i] in off:
             print(f"   [off] {what}: the game didn't build with it (mods\\system\\bin\\build.log); it is tried again after the next update.")
-        files = FILES if i == 0 else MENU_FILES if name == "frontend_sdl.c" else []
+        files = FILES if i == 0 else MENU_FILES if SITE_KEYS[i] == "act" else []
         for f in files:          # the mods' own files go with their call in the game: without it they would be dead weight
             dst = os.path.join(root, "runtime", f)
             if state == "on":

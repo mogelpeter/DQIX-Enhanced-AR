@@ -52,8 +52,8 @@ Running Install.bat does the same check first. Or update by hand: extract the ne
 its Install.bat once more.
 
 
-INSTALL
--------
+INSTALL (WINDOWS; for Linux see further down)
+---------------------------------------------
 Extract the download (release-<version>.zip), then double-click "Install.bat". Before it does anything it
 checks that your PC is ready: Windows 10/11 64-bit, free space, write access, your Dragon Quest IX ROM
 (it asks for the file and puts it in the rom folder), the build tools (MSYS2: the build installs them),
@@ -80,8 +80,44 @@ What is in the mods folder:
                           saved switches and the save backups (system\save-backups).
 
 
-THE CHEATS WINDOW
------------------
+LINUX AND STEAM DECK
+--------------------
+The same cheats, in the game's own menu, on the Steam Deck and on 64-bit Linux (x86_64 or
+ARM64: SteamOS, Ubuntu, Debian, Fedora, Arch, immutable systems ...). You need Python 3 (it
+comes with nearly every Linux and with SteamOS) and DQIX Enhanced built once with your ROM
+(./BUILD.sh <your ROM>, or its launcher). No root rights are needed: on a system without a
+compiler the game's own BUILD.sh downloads its build tools into the game folder (about
+400 MB, only once).
+
+Install: extract the download. Steam Deck: in Desktop Mode double-click
+"Install-Linux.desktop" in that folder (confirm "Execute" if asked). Or on any Linux open a
+terminal there and run  sh Install.sh . It finds your DQIX Enhanced folder (the one with
+BUILD.sh, also on an SD card or in a launcher's folder), puts the files in and builds the
+cheats into the game. If DQIX Enhanced is not there at all it offers to download it.
+
+In the game: open the menu (Esc, or Select + Start / the Guide button on a controller),
+then Cheats:
+- Cheats...        the pages, "Search..." (an on-screen keyboard for a controller),
+                   "Enabled", Share, Import, and "Explanations" (on: choosing a cheat first
+                   says what it does). Choose a cheat to switch it; the right column shows
+                   On / Off, the buttons to hold and "untested". Playing alone, the game
+                   waits while the menu is open, and changes work when you go back to it.
+- Battle cheats... the cheats for everyone who is in the current fight.
+- Save editor...   opens your save in your web browser (needs xdg-open).
+- Treasure maps..., What is this?, Check for update (needs curl).
+
+Differences from Windows: there is no separate cheat window; and after an update of the
+game itself run  sh mods/Apply.sh  in the game folder, which puts the Cheats menu back.
+Update the cheats:  sh mods/Update.sh . Remove them: set "sync_cheats = no" in
+mods/settings.txt, run  sh mods/Apply.sh , then delete the mods folder. Where this guide
+says Apply.bat, use  sh mods/Apply.sh  ("sh mods/Apply.sh catalog" for the list only).
+
+In Game Mode on the Steam Deck the clipboard (Share / Import), the web pages and updating
+from inside the game may not work: use Desktop Mode for those.
+
+
+THE CHEATS WINDOW (WINDOWS)
+---------------------------
 On the left the pages (Speed & comfort, Camera, Experience & gold, Party, Battle, Items,
 Treasure maps, ...),
 first "Enabled": everything that is on now, from every page. The search box above them

@@ -2,6 +2,19 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-11-30 (86)  Reconnect removed
+- The experimental **Reconnect** is gone: no question after a broken session, no restart by itself, and its three places in the game's `session.c` are no longer put in. A game that already has them gets its own lines back at the next `Apply` (and is rebuilt).
+- Kept: broken sessions are still written to `mods\system\session-incidents.txt` with the cheats that were on.
+- Tests: `session-reconnect` and `session-relay` are removed (`session-desync` and `session-long` stay).
+
+## 2026-11-30 (85)  Linux and the Steam Deck
+- Steam Deck: `Install-Linux.desktop` starts the installer by double click in Desktop Mode; the installer also looks for the game in launcher folders and on SD cards (`/run/media`).
+- The cheats now work with DQIX Enhanced on Linux. Install: `sh Install.sh` in the extracted release; update: `sh mods/Update.sh`; after an update of the game: `sh mods/Apply.sh`.
+- There is no menu bar there, so **Cheats** is in the in-game menu (Esc, or Select + Start): the cheat list as that menu's own lists (controller, keyboard, mouse; on-screen keyboard for the search), battle cheats, share / import, save editor, treasure maps, update check. Playing alone the game waits while it is open; in a session it goes on.
+- What the Windows window and the Linux menu do the same way (catalog, state file, sending, session rules, share, search) moved from `mod_cheatwin.c` into `mod_cheatcore.h`; the Linux menu is `mod_cheatmenu.c`, its game side `mod_ui_sdl.h`. The mailbox is a `/dev/shm` block there. The save editor helper is `tools/editor_host.py` (it takes the page's scripts from `EditorHost.cs`).
+- Four more places in the game's source (`ui`, `uitick`, `uiloop`, `items`), put in on Linux only: a Windows game gets the same places as before.
+- Checked (with (86), EU): Windows `test full` plus `session-desync`, `session-long`, `update-notice` after `Apply.bat apply` (17/17). Ubuntu 26.04 (WSL): install from the release zip on a fresh game, then 17 checks (live, session, all cheats alone and in a session, menu, patcher, installer, editor helper, update notice, battle, vanish ...) pass; the menu used by key presses in a real window. Containers: Arch without a compiler (the build tools `BUILD.sh` downloads, as on a Steam Deck) and Fedora: install, live, session, menu tests pass. Not tried on Steam Deck hardware or with a physical controller.
+
 ## 2026-11-27 (84)  Vanish no longer crashes the game
 - Switching **Vanish** on in the field stopped the game (`FATAL ARM9 BIOS call 7f not implemented`, open since (71)/(72)). Cause: `vanish.c` held the European addresses of `GetProtagonist`, `GetPartyMemberByIndex` and `TransitionInheritedAlpha` as if they were USA ones, and `usa_main()` moved them a second time. Now the USA addresses of `config/usa/arm9/symbols.txt` (0200FDCC, 0200FDF0, 020372B8).
 - Tests: `vanish-walk` and `vanish-ghost` are part of `dev test full` (they were not, so the crash went unnoticed). `test_effects.py` knows the switches up to 02F5A63F (9 false FAILs before). `test_launchers.py` looked for `launch:monster:` entries that no longer exist and passed with 0 monsters; it now fights every `live:monster:` choice through the mailbox and fails when there is nothing to test.

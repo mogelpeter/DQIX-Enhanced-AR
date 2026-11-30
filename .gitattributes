@@ -2,6 +2,7 @@
 * text=auto
 *.bat text eol=crlf
 *.sh text eol=lf
+*.desktop text eol=lf
 *.py text eol=lf
 *.ttf binary
 *.png binary

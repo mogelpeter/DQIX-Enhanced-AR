@@ -36,11 +36,17 @@ REPO = "mogelpeter/DQIX-Enhanced-AR"
 INCLUDE = [
     ("Install.bat", "Install.bat"),
     ("installer/Install.ps1", "installer/Install.ps1"),
+    ("Install.sh", "Install.sh"),                      # Linux and the Steam Deck
+    ("Install-Linux.desktop", "Install-Linux.desktop"),    # the same by double click
+    ("installer/install.py", "installer/install.py"),
     ("LICENSE", "LICENSE"),
     ("VERSION", "VERSION"),
     ("release/README.txt", "README.txt"),
     ("mods/Apply.bat", "mods/Apply.bat"),
     ("mods/Update.bat", "mods/Update.bat"),
+    ("mods/Apply.sh", "mods/Apply.sh"),
+    ("mods/Update.sh", "mods/Update.sh"),
+    ("installer/install.py", "mods/system/installer/install.py"),    # the updater (mods/Update.sh) runs this copy
     ("installer/Install.ps1", "mods/system/installer/Install.ps1"),   # the updater (mods\Update.bat) runs this copy
     ("USER GUIDE.txt", "USER GUIDE.txt"),
     ("mods/settings.txt", "mods/settings.txt"),
@@ -52,11 +58,11 @@ INCLUDE = [
     ("mods/system/src", "mods/system/src"),
 ]
 # the tools "Apply.bat" runs (the others are for developing: dev.py, dqre.py, pacdump.py, progress.py)
-TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "make_ar_list.py",
+TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "editor_host.py", "make_ar_list.py",
          "put_in.sh", "r4_to_text.py", "repatch.py", "rom_text.py"]
 
 CRLF_EXT = (".bat", ".ps1")
-LF_EXT = (".sh", ".py", ".c", ".h")
+LF_EXT = (".sh", ".desktop", ".py", ".c", ".h")
 
 
 def run(*args, check=True, cwd=ROOT):
@@ -181,7 +187,9 @@ def lint(contents):
                     print("note: no Windows PowerShell here, the .ps1 was not parsed")
         # the installer's neighbours must be there
         for need in ("Install.bat", "installer/Install.ps1", "VERSION", "mods/Apply.bat", "mods/system/tools/catalog.py",
-                     "mods/system/tools/put_in.sh", "mods/system/about.tsv", "mods/system/src/editor/EditorHost.cs"):
+                     "mods/system/tools/put_in.sh", "mods/system/about.tsv", "mods/system/src/editor/EditorHost.cs",
+                     "Install.sh", "Install-Linux.desktop", "installer/install.py", "mods/Apply.sh", "mods/Update.sh", "mods/system/tools/editor_host.py",
+                     "mods/system/installer/install.py"):
             if need not in contents:
                 problems.append("missing in the zip: " + need)
         for name in contents:
@@ -207,7 +215,8 @@ def build_zip(version):
         for name in sorted(contents):
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.create_system = 3                              # made "on Unix": unzip then keeps which files can be run
+            info.external_attr = (0o100755 if name.endswith((".sh", ".desktop")) else 0o100644) << 16
             z.writestr(info, contents[name])
     with zipfile.ZipFile(out) as z:
         if z.testzip():
@@ -304,7 +313,8 @@ def make_notes(version, extra, prev=..., ref="HEAD", digest=None):
         for head, body in fresh:
             lines += ["### " + head, "", body, ""]
     lines += ["## Install", "",
-              "Download `release-<version>.zip`, extract it and double-click `Install.bat`. It asks where your DQIX Enhanced folder is, "
+              "Download `release-<version>.zip` and extract it. Windows: double-click `Install.bat`. Linux and Steam Deck: run `sh Install.sh` "
+              "in a terminal in the extracted folder. The installer asks where your DQIX Enhanced folder is, "
               "puts the files in and builds the cheats into the game. Close the game first. "
               "An update over an older version keeps your settings and your save.", ""]
     if digest:

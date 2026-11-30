@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install DQIX Enhanced AR
+Comment=Put the cheats into DQIX Enhanced (Linux, Steam Deck)
+Icon=system-software-install
+Terminal=true
+Exec=sh -c "cd \\"\\$(dirname \\"\\$0\\")\\" && sh Install.sh --pause" %k
+Categories=Game;

@@ -27,6 +27,7 @@ import apply_runtime_mod as arm
 OWN = {f: "input" for f in arm.FILES}
 OWN.update({f: "act" for f in arm.MENU_FILES})
 OWN.update({f: "wrap" for f in arm.WRAP_FILES + ["mod_livepatch_tab.c"]})
+OWN["mod_ui_sdl.h"] = "ui"                             # (a game whose window changed: only the menu's place is left out)
 BEGIN_KEY = {}
 for _i, (_n, _o, _p, _b, _w) in enumerate(arm.SITES):
     BEGIN_KEY[_b.strip()] = arm.SITE_KEYS[_i]
@@ -94,17 +95,29 @@ def win(p):
     return os.path.abspath(p).replace("/", chr(92))
 
 
+def build_command(root):
+    """the game's own build: BUILD.bat on Windows, BUILD.sh (it takes the ROM of the last time) elsewhere. -> (command, folder)"""
+    if arm.is_linux():
+        try:                                       # the ROM of the last build: without it BUILD.sh takes the first one in rom/
+            with open(os.path.join(root, "rom", "last-rom.txt"), encoding="utf-8") as f:
+                rom = f.read().strip()
+        except OSError:
+            rom = ""
+        return ["sh", os.path.join(root, "BUILD.sh")] + ([rom] if os.path.isfile(rom) else []), root
+    cmd = win(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe"))
+    return [cmd, "/d", "/c", "call", win(os.path.join(root, "BUILD.bat"))], win(root)
+
+
 def build(root):
-    """BUILD.bat, its output on the screen and in mods/system/bin/build.log. -> (exit code, the output)"""
+    """the game's build, its output on the screen and in mods/system/bin/build.log. -> (exit code, the output)"""
     env = {k: v for k, v in os.environ.items() if k.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
     env["DQIX_NOPAUSE"] = "1"
-    cmd = win(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe"))
+    command, folder = build_command(root)
     log_path = os.path.join(root, "mods", "system", "bin", "build.log")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     out = []
     with open(log_path, "wb") as log:
-        bat = win(os.path.join(root, "BUILD.bat"))
-        p = subprocess.Popen([cmd, "/d", "/c", "call", bat], cwd=win(root), env=env,
+        p = subprocess.Popen(command, cwd=folder, env=env,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         for raw in p.stdout:
             log.write(raw)

@@ -7,11 +7,11 @@
 [![Release](https://img.shields.io/github/v/release/mogelpeter/DQIX-Enhanced-AR?style=flat-square&color=2b6cb0)](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/mogelpeter/DQIX-Enhanced-AR/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases)
 [![License: GPL v3](https://img.shields.io/github/license/mogelpeter/DQIX-Enhanced-AR?style=flat-square&color=718096)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-4a5568?style=flat-square)](#quick-install)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Steam%20Deck-4a5568?style=flat-square)](#linux-and-steam-deck)
 [![Last commit](https://img.shields.io/github/last-commit/mogelpeter/DQIX-Enhanced-AR?style=flat-square&color=718096)](https://github.com/mogelpeter/DQIX-Enhanced-AR/commits/main)
 [![Built for](https://img.shields.io/badge/built%20for-DQIX%20Enhanced-b7791f?style=flat-square)](https://github.com/sackchief/dqix-enhanced)
 
-[Download](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest) &nbsp;|&nbsp; [Quick install](#quick-install) &nbsp;|&nbsp; [Beginner guide](#step-by-step-for-complete-beginners) &nbsp;|&nbsp; [Troubleshooting](#troubleshooting)
+[Download](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest) &nbsp;|&nbsp; [Quick install](#quick-install) &nbsp;|&nbsp; [Linux](#linux-and-steam-deck) &nbsp;|&nbsp; [Beginner guide](#step-by-step-for-complete-beginners) &nbsp;|&nbsp; [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -39,6 +39,7 @@ The ROM and the game itself are never part of this repo.
 ## Contents
 
 1. [Quick install (if you already have DQIX Enhanced)](#quick-install)
+- [Linux and Steam Deck](#linux-and-steam-deck)
 2. [Step by step for complete beginners](#step-by-step-for-complete-beginners)
 3. [Using the cheats](#using-the-cheats)
 4. [How the Cheats tab works, and why it survives updates](#how-the-cheats-tab-works)
@@ -53,6 +54,8 @@ The ROM and the game itself are never part of this repo.
 
 ## Quick install
 
+Windows; for Linux see [below](#linux-and-steam-deck).
+
 1. Build DQIX Enhanced once (its installer, or its `BUILD.bat`, with your own ROM).
 2. Download **`release-<version>.zip`** from the [latest release](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest), extract it and double-click **`Install.bat`**. It asks where your DQIX Enhanced folder is (the one with `BUILD.bat` in it; it usually finds it itself), puts the files in and builds the **Cheats** tab into the game (a few minutes the first time).
 3. Start the game as always with `game\dqix.exe`. Whether you want cheats is up to you: open **Cheats > Cheats...** in the menu bar and switch on what you like.
@@ -60,6 +63,24 @@ The ROM and the game itself are never part of this repo.
 The installer checks the requirements first (Windows, free space, your ROM, the build tools, the C# compiler for the save editor) and offers to fix what is missing; it remembers that it checked. It also looks for a newer version on GitHub and installs it for you. The game itself tells you when a new version is out (a box a few seconds after the start): confirm it and the game closes, updates and starts again.
 
 Trouble? `mods\system\dev.bat doctor` says what is missing and how to fix it.
+
+---
+
+## Linux and Steam Deck
+
+The same cheats, in the game's own menu, on the Steam Deck and on 64-bit Linux (x86_64 or ARM64 with glibc: SteamOS, Ubuntu, Debian, Fedora, Arch, immutable systems...). You need Python 3 (SteamOS and nearly every Linux have it) and DQIX Enhanced built once with your own ROM (`./BUILD.sh <your ROM>`, or its launcher). No root, no `pacman` / `apt`: on a system without a compiler the game's own `BUILD.sh` downloads its build tools into the game folder (about 400 MB, once).
+
+1. Download **`release-<version>.zip`** from the [latest release](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest) and extract it.
+2. **Steam Deck:** switch to **Desktop Mode**, open the extracted folder and double-click **`Install-Linux.desktop`** (confirm *Execute* / *Continue* if asked). **Any Linux:** or run `sh Install.sh` in a terminal in that folder. The installer finds your DQIX Enhanced folder (the one with `BUILD.sh`, also on an SD card or in a launcher's folder), puts the files in and builds the cheats into the game.
+3. Start the game as you always do (`game/play.sh`, your launcher, or Steam), open its menu (**Esc**, **Select + Start** or the **Guide** button) and choose **Cheats > Cheats...**.
+
+| | |
+|---|---|
+| Update the cheats | `sh mods/Update.sh` (in the game folder) |
+| After an update of the game | `sh mods/Apply.sh` (puts the Cheats menu back) |
+| Remove | `sync_cheats = no` in `mods/settings.txt`, `sh mods/Apply.sh`, delete `mods` |
+
+Different from Windows: the cheat list is part of the in-game menu (usable with a controller), not a window of its own; playing alone, the game waits while it is open. The save editor and the treasure maps open in your browser (`xdg-open`). In Steam Deck Game Mode the clipboard, the web pages and updating from inside the game may not work: use Desktop Mode for those.
 
 ---
 
@@ -171,7 +192,7 @@ In a session every PC runs every player's DS, and they must all compute exactly 
 
 Notes:
 
-- **When a session breaks** (out of sync, a player lost): the game logs it with the cheats that were on in `mods\system\session-incidents.txt` (send that file when something goes wrong) and offers **Reconnect**. Both players press it: the host's game waits again with the same code, the guest's game joins again by itself (it keeps trying for a minute). No leaving the lobby and hosting a new one.
+- **When a session breaks** (out of sync, a player lost): the game logs it with the cheats that were on in `mods\system\session-incidents.txt` (send that file when something goes wrong).
 - **Locked during a session** (greyed out, with the reason in the grey line): everything that would put the PCs out of sync if one PC had it different: the options that take effect at the next start (*next start*, e.g. the Nuzlocke randomizers, Metal slimes only, Battle any monster, Instant loading) and code mods that need a rebuild. Change those before the session. Every live cheat can be switched on and off during a session: it travels in your input stream, so every PC carries out the same change on the same frame.
 - **Instant loading** only works alone; in a session the game keeps the cartridge's real timing by itself.
 - If one player's game doesn't have the cheats in it, the first cheat puts the session out of sync (the title bar says so). Without cheats such a session plays normally.
@@ -250,6 +271,7 @@ Layout:
 ```
 USER GUIDE.txt       the full manual (also first in the release zip)
 Install.bat, installer\Install.ps1  the installer (asks for the game folder, copies mods\, runs Apply.bat); release\ builds release.zip
+Install.sh, installer/install.py, mods/Apply.sh, Update.sh   the same on Linux
 mods\Apply.bat       the patcher: cheat list for your ROM, cheats into the game's source, build, save editor helper
                             (also run by the game's updater and by the Cheats window for a rebuild)
 mods\settings.txt           sync_cheats
