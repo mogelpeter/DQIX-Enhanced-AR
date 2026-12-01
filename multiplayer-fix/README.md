@@ -1,0 +1,28 @@
+# Multiplayer fix + live autosave
+
+A patch for the game itself (DQIX Enhanced **v36.3**, Windows), separate from the cheats. It adds:
+
+- **Reconnect** - when a session breaks (a friend's game closed, the connection dropped) the game offers to start the session again with the same code or address. Both players press Reconnect.
+- **Cheats > Autosave** (a checkmark, off until you tick it) - a live snapshot of the *running* game, like an emulator's savestate: where you are, your party, the battle, the story. Taken a few seconds after each battle, cutscene and new place, after a save at a church and at least every 5 minutes. A small floppy disk in the window's top right corner flashes when one is written. At start the game asks whether to continue from the newest one. Your save file is copied to `backups\` before a snapshot is loaded.
+- **Resume points while playing together** - when the host has Autosave on, every PC snapshots every console at the same moment once a minute. After a Reconnect both games continue from the newest point both PCs have, so at most about a minute is lost instead of everything since the last church.
+- The "STUCK 6933 s" lines in `session\front.log` were wrong (a counter read twice from two threads); fixed.
+- Hides the game's built-in USA "Cheats" tab; the cheats of this project stay in their own Cheats tab (Autosave is at its bottom).
+- Checks your multiplayer setup: Tailscale (direct or relayed), the firewall rule for the game, the address to give a friend.
+
+## Install
+
+1. Close the game.
+2. Download this folder (`multiplayer-fix`) and put it **into your DQIX Enhanced folder** (the one with `BUILD.bat`).
+3. Double-click **`Optimize multiplayer.bat`**. It patches the game's source and rebuilds it (a few minutes).
+
+**Both players need it** (the same version), or the session goes out of sync.
+
+Options (PowerShell): `-NoBuild` patches without rebuilding, `-Build` rebuilds anyway, `-Peer <friend's Tailscale name>` checks whether the Tailscale link to them is direct, `-Root <folder>` names the game folder.
+
+## Good to know
+
+- Run it again after an update of the game: an update replaces the game's source. If the patch doesn't fit a newer version, the script says so and changes nothing.
+- A snapshot fits only the build that made it: after a rebuild or an update older snapshots are not offered.
+- Snapshots are about 25 MB each: `autosave.snap` (+ `.prev`) in the game folder, `session\resume-*` while playing together.
+- Run the cheats' `Apply.bat` first if you use them, then this.
+- Windows only (snapshots need the Windows build).

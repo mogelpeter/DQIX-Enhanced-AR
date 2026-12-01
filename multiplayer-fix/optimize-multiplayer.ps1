@@ -1,0 +1,126 @@
+<#
+  optimize-multiplayer.ps1  -  put this folder (multiplayer-fix) into your DQIX Enhanced folder, then run it
+  (or "Optimize multiplayer.bat"); -Root <folder> names the game folder instead.
+
+  1. Applies the STUCK-counter fix (runtime\air.c, runtime\session.c): air_waiting_ms read
+     g_wait.since twice, so a console thread resetting it in between gave "STUCK 6933 s".
+     Backs up the originals to runtime\*.bak-stuckfix, skips files already patched.
+  2. Applies optimize-multiplayer.patch: Reconnect after a broken session, Cheats > Autosave (live snapshots of the
+     running game; resume points while playing together), and rebuilds the game.
+  3. Checks the multiplayer setup: Tailscale (IP, direct vs relayed), firewall rule for
+     dqix.exe / port 27900, and prints the join address to give a friend.
+
+  Usage:  powershell -ExecutionPolicy Bypass -File optimize-multiplayer.ps1 [-Root <folder>] [-Build] [-NoBuild] [-Peer <tailscale name/ip>]
+    (default) when something was patched, the game is rebuilt with BUILD.bat right away; -NoBuild skips that
+    -Build  rebuilds even if nothing changed
+    -Peer   a friend's Tailscale name or IP: reports whether the link is direct or via DERP relay
+#>
+param([string]$Root, [switch]$Build, [switch]$NoBuild, [string]$Peer)
+$ErrorActionPreference = 'Stop'
+if (-not $Root) {   # the game folder: this script's folder, the one above it (multiplayer-fix inside the game folder), or the current one
+    foreach ($c in @($PSScriptRoot, (Split-Path $PSScriptRoot -Parent), (Get-Location).Path)) {
+        if ($c -and (Test-Path (Join-Path $c 'runtime\session.c')) -and (Test-Path (Join-Path $c 'BUILD.bat'))) { $Root = $c; break }
+    }
+}
+if (-not $Root -or -not (Test-Path (Join-Path $Root 'runtime'))) {
+    Write-Host "Can't find the DQIX Enhanced folder (the one with BUILD.bat and runtime\). Put the multiplayer-fix folder into it and run this again, or use -Root <folder>." -ForegroundColor Red
+    exit 1
+}
+Write-Host "Game folder: $Root"
+function Patch($file, $old, $new, $marker) {
+    $p = Join-Path $Root $file
+    if (-not (Test-Path $p)) { Write-Host "[skip] ${file} not found" -ForegroundColor Yellow; return }
+    $s = [IO.File]::ReadAllText($p)
+    if ($s.Contains($marker)) { Write-Host "[ok]   ${file} already patched"; return }
+    if (-not $s.Contains($old)) { Write-Host "[warn] ${file}: expected code not found (other version?), left unchanged" -ForegroundColor Yellow; return }
+    Copy-Item $p "$p.bak-stuckfix" -Force
+    [IO.File]::WriteAllText($p, $s.Replace($old, $new))
+    Write-Host "[done] patched ${file} (backup: ${file}.bak-stuckfix)" -ForegroundColor Green
+    $script:changed = $true
+}
+$changed = $false
+Write-Host "== STUCK counter fix"
+Patch 'runtime\air.c' `
+ 'double air_waiting_ms(void) { return g_wait.kind && g_wait.since > 0 ? now_ms() - g_wait.since : 0; }' `
+ ("/* read `since` once: the console threads reset it (wait_begin) while the session's watch thread reads it,`n * and reading it twice could give now - 0 (= the PC's uptime) */`n" +
+  'double air_waiting_ms(void) { int kind = g_wait.kind; double since = g_wait.since; return kind && since > 0 ? now_ms() - since : 0; }') `
+ 'int kind = g_wait.kind; double since = g_wait.since;'
+Patch 'runtime\session.c' `
+ 'if (stuck) { air_wait_describe(d, sizeof d, &k); stuck_logged = t; flog("STUCK %.1f s: %s", w / 1000.0, d); }' `
+ 'if (stuck) { stuck_logged = t; if (air_wait_describe(d, sizeof d, &k)) flog("STUCK %.1f s: %s", w / 1000.0, d); }   /* (the wait may have ended meanwhile) */' `
+ 'if (air_wait_describe(d, sizeof d, &k)) flog("STUCK'
+
+Write-Host "== Reconnect + live autosave (Cheats > Autosave)"
+# optimize-multiplayer.patch (next to this script): after a broken session the game offers Reconnect (restarts and hosts/joins again
+# with the same code; the guest retries for a minute), and Cheats > Autosave: a live snapshot of the running game every 5 minutes
+# (autosave.snap; a flashing floppy disk in the window's top right), and at start "Continue from autosave".
+$patchFile = Join-Path $PSScriptRoot 'optimize-multiplayer.patch'
+$snapC = Join-Path $Root 'runtime\snapshot.c'
+if (Test-Path $snapC) {
+    Write-Host "[ok]   reconnect + live autosave (snapshots) already in the game's source"
+} elseif (-not (Test-Path $patchFile)) {
+    Write-Host "[skip] optimize-multiplayer.patch not found next to this script" -ForegroundColor Yellow
+} else {
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    # GNU patch (tolerates small differences, e.g. a game without the cheats applied): Git for Windows' or MSYS2's
+    $gnu = $null
+    $cands = @()
+    if ($git) { $cands += (Join-Path (Split-Path (Split-Path $git.Source -Parent) -Parent) 'usr\bin\patch.exe') }
+    $cands += 'C:\Program Files\Git\usr\bin\patch.exe', 'C:\msys64\usr\bin\patch.exe'
+    foreach ($c in $cands) { if (Test-Path $c) { $gnu = $c; break } }
+    if (-not $gnu -and (Test-Path 'C:\msys64\usr\bin\pacman.exe')) {
+        Write-Host "       installing GNU patch into MSYS2 (the game's build tools)..."
+        & 'C:\msys64\usr\bin\pacman.exe' -S --noconfirm --needed patch *> $null
+        if (Test-Path 'C:\msys64\usr\bin\patch.exe') { $gnu = 'C:\msys64\usr\bin\patch.exe' }
+    }
+    Push-Location $Root
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'     # (tools writing to stderr must not stop the script)
+    try {
+        $ok = $false
+        if ($git) {
+            & git apply --check -p1 --whitespace=nowarn --ignore-whitespace $patchFile *> $null
+            if ($LASTEXITCODE -eq 0) { & git apply -p1 --whitespace=nowarn --ignore-whitespace $patchFile *> $null; $ok = ($LASTEXITCODE -eq 0) }
+        }
+        if (-not $ok -and $gnu) {
+            & $gnu -p1 -F3 -l -N --dry-run -i $patchFile *> $null
+            if ($LASTEXITCODE -eq 0) { & $gnu -p1 -F3 -l -N --no-backup-if-mismatch -i $patchFile *> $null; $ok = ($LASTEXITCODE -eq 0) }
+        }
+        if ($ok) { Write-Host "[done] reconnect + live autosave patched into runtime\ and build.mk" -ForegroundColor Green; $changed = $true }
+        elseif (-not $git -and -not $gnu) { Write-Host "[warn] neither Git for Windows nor the game's MSYS2 build tools were found: install Git for Windows and run this again" -ForegroundColor Yellow }
+        else { Write-Host "[warn] the patch doesn't fit this version of the game (made for DQIX Enhanced v36.3): left unchanged" -ForegroundColor Yellow }
+    } finally { $ErrorActionPreference = $eap; Pop-Location }
+}
+
+if (($Build -or $changed) -and -not $NoBuild) {
+    if (Get-Process dqix -ErrorAction SilentlyContinue) { Write-Host "[stop] dqix.exe is running: close the game, then run this script again (it rebuilds the game)" -ForegroundColor Red; exit 1 }
+    Write-Host "== Building"
+    Remove-Item Env:NoDefaultCurrentDirectoryInExePath -ErrorAction SilentlyContinue
+    $env:DQIX_NOPAUSE = 1
+    & cmd /c "`"$(Join-Path $Root 'BUILD.bat')`""
+} elseif ($changed) { Write-Host "Patched, not rebuilt (-NoBuild): run BUILD.bat so the changes take effect." -ForegroundColor Cyan }
+
+Write-Host "`n== Multiplayer checks"
+$ts = Get-Command tailscale -ErrorAction SilentlyContinue
+if ($ts) {
+    $ip = (& tailscale ip -4 2>$null | Select-Object -First 1)
+    if ($ip) { Write-Host "[ok]   Tailscale IP $ip -> friends on your tailnet join with:  ${ip}:27900" -ForegroundColor Green }
+    else { Write-Host "[warn] Tailscale is installed but has no IP (not logged in / stopped)" -ForegroundColor Yellow }
+    if ($Peer) {
+        $r = (& tailscale ping -c 3 $Peer 2>&1) -join "`n"
+        if ($r -match 'DERP') { Write-Host "[warn] $Peer is reached via a DERP relay (slower); wait for a direct path`n$r" -ForegroundColor Yellow }
+        elseif ($r -match 'pong') { Write-Host "[ok]   direct path to $Peer`n$r" -ForegroundColor Green }
+        else { Write-Host "[warn] no answer from $Peer`n$r" -ForegroundColor Yellow }
+    } else { Write-Host "       (tip: -Peer <friend's tailscale name> checks direct vs relayed)" }
+} else { Write-Host "[info] Tailscale not found; without it the game uses its relay (works anywhere, a bit more delay)" }
+
+$rules = Get-NetFirewallRule -Enabled True -Direction Inbound -Action Allow -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'dqix' }
+if ($rules) {
+    $profiles = ($rules | ForEach-Object { $_.Profile } | Sort-Object -Unique) -join ','
+    Write-Host "[ok]   dqix.exe inbound firewall rule present (profiles: $profiles)" -ForegroundColor Green
+    $cats = Get-NetConnectionProfile | ForEach-Object { "$($_.InterfaceAlias)=$($_.NetworkCategory)" }
+    Write-Host "       network profiles: $($cats -join ', ')  (rules for Private don't cover a Public network)"
+} else { Write-Host "[warn] no inbound dqix.exe firewall rule yet: it appears when Windows asks the first time you host; allow it for Private networks" -ForegroundColor Yellow }
+
+$lan = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -match '^(192\.168|10\.|172\.(1[6-9]|2\d|3[01]))\.' } | Select-Object -First 1).IPAddress
+if ($lan) { Write-Host "[info] same-house friends can use ${lan}:27900" }
+Write-Host "`nIf a session still ends abruptly, send front.log from BOTH PCs (game\session\front.log): 'socket error 10054' = the other side reset the connection."

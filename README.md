@@ -128,6 +128,8 @@ Every player needs the cheats installed (same version).
 
 Why it works this way: in a session every PC computes every player's DS and all must agree, so a cheat is sent like a button press and carried out on every PC in the same frame.
 
+**Broken sessions, live autosave:** the [multiplayer fix](multiplayer-fix/) (Windows, game v36.3) adds *Reconnect* after a dropped connection, **Cheats > Autosave** (live snapshots of the running game, offered at the next start) and resume points while playing together, so a Reconnect continues where you were instead of from the last church. Both players need it.
+
 ---
 
 ## Updating

@@ -2,6 +2,16 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-01 (91)  Multiplayer fix and live autosave (multiplayer-fix/)
+
+- New folder `multiplayer-fix/`: `Optimize multiplayer.bat` runs `optimize-multiplayer.ps1`, which patches the game's own source (`optimize-multiplayer.patch`, made for DQIX Enhanced v36.3) and rebuilds it. Separate from the cheats' patcher; run it after `Apply.bat`. It applies with `git apply`, else with GNU patch and a little tolerance (a game without the cheats applied).
+- **Reconnect**: after a broken session the game offers to start it again with the same code or address (the host keeps its relay code, a guest retries for a minute).
+- **Cheats > Autosave** (off by default): live snapshots of the running game. Everything the emulated DS has (its files' variables, built into sections of their own; the game threads' stacks at a fixed address, own x64 context switch) is copied a few seconds after battles, cutscenes, new places and church saves, at least every 5 minutes; a flashing floppy disk shows it. At start the game offers to continue from it; the save file is copied to `backups/` first.
+- **Resume points** while playing together (when the host has Autosave on): once a minute every console on every PC snapshots at the same frame; after a Reconnect every PC continues from the newest point all have.
+- The game's own USA "Cheats" tab is hidden; Autosave sits at the bottom of the mods' Cheats tab (or a Cheats tab of its own without the mods).
+- The STUCK lines in `session/front.log` (a value read twice from two threads) are fixed.
+- Checked: a snapshot loaded in a fresh game gives byte-identical RAM and save file to an unbroken run (several frames, also during a church save) and identical pictures; two local games: guest killed, both reconnect and resume (twice in a row), every sync check same; guest without resume files: a clean new session; `test_session.py`; the patch on the game with and without the cheats applied.
+
 ## 2026-12-01 (90)  Leftovers of the old monster launcher and wrong paths tidied
 
 - The list of Action Replay codes (`AR-codes-*.txt`) named folders that don't exist; it now points to `mods\system\cheats`.
