@@ -12,6 +12,3 @@ mods/system/editor-lang.txt
 mods/system/tools/pac-out/
 
 dist/
-
-# local only, never published
-mods/system/tests/

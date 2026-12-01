@@ -194,7 +194,7 @@ Copies of your save made by the save editor are in `mods/system/save-backups` (t
 
 ## For development
 
-[docs/WORKFLOW.md](docs/WORKFLOW.md) has the fast loop and which test to run for which change, [docs/NOTES.md](docs/NOTES.md) the change notes.
+[docs/NOTES.md](docs/NOTES.md) has the change notes.
 
 ```
 Install.bat, installer/Install.ps1       Windows installer
@@ -203,7 +203,7 @@ mods/Apply.*, mods/Update.*              build the cheats into the game; update 
 mods/system/src/runtime/                 built into the game: mod_cheats.c (engine), mod_cheatwin.c (Windows window),
                                          mod_cheatmenu.c (Linux menu), mod_cheatcore.h (what both share), ...
 mods/system/src/editor/EditorHost.cs     save editor helper (Linux: tools/editor_host.py)
-mods/system/tools/                       catalog.py, apply_runtime_mod.py, dev.py, ...
+mods/system/tools/                       catalog.py, apply_runtime_mod.py, ...
 mods/system/cheats/                      the cheat lists
 release/make_release.py                  builds and publishes the release zip
 ```
