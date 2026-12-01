@@ -56,6 +56,7 @@ INCLUDE = [
     ("mods/system/fonts", "mods/system/fonts"),
     ("mods/system/lang/editor.tsv", "mods/system/lang/editor.tsv"),
     ("mods/system/src", "mods/system/src"),
+    ("multiplayer-fix", "multiplayer-fix"),             # Reconnect, live autosave, resume points (its own README)
 ]
 # the tools "Apply.bat" runs
 TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "editor_host.py", "make_ar_list.py",
