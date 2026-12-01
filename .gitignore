@@ -13,6 +13,5 @@ mods/system/tools/pac-out/
 
 dist/
 
-# local test save (not published)
-mods/system/tests/dqix_test.sav
-mods/system/tests/dqix_dungeon.sav
+# local only, never published
+mods/system/tests/

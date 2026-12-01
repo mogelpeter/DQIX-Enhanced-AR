@@ -2,6 +2,11 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-01 (90)  Leftovers of the old monster launcher and wrong paths tidied
+
+- The list of Action Replay codes (`AR-codes-*.txt`) named folders that don't exist; it now points to `mods\system\cheats`.
+- `mod_data.c`: the comments match what it does today (`DQIX_MOD_FORCE` is for tests only; the unused boss form `<n>b` is gone). A stale comment in `catalog.py` removed.
+
 ## 2026-11-30 (89)  Game v36.1: build failed with `undefined reference to wrap_damage_orig`
 
 - v36.1 brought its own cheats, which hook (`wrap.txt`) three functions the mods hook too: who strikes first, the critical-hit roll and the damage of a hit. `recomp/build.py` keeps one line per function (the last), so the game's `wrap_*_orig` were never made.

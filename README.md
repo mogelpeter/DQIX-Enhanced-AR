@@ -205,7 +205,6 @@ mods/system/src/runtime/                 built into the game: mod_cheats.c (engi
 mods/system/src/editor/EditorHost.cs     save editor helper (Linux: tools/editor_host.py)
 mods/system/tools/                       catalog.py, apply_runtime_mod.py, dev.py, ...
 mods/system/cheats/                      the cheat lists
-mods/system/tests/                       headless tests
 release/make_release.py                  builds and publishes the release zip
 ```
 

@@ -1319,7 +1319,6 @@ def build(root):
         gid = "group:battle-any-monster"
         groups.append(dict(id=gid, cat="Battle", title="Battle any monster you want", note="Every monster that roams the field, and the bosses (marked boss); the legacy bosses also at Lv 50 and Lv 99, with that level's form, HP and stats (moves they learn by level are all open, as at Lv 99). Works at once, no restart: the monsters of the place still roam, and every battle they start is against the one you chose (as many as the group had; a boss alone). A boss plays its own battle music: the boss theme, a legacy boss its own.", kind="live"))
         for num, mname in mons + [(n, "%s (boss)" % m) for n, m in mons_boss]:
-            # tested: tests/test_force_data.c (all 288 hand out exactly that monster) and the 288-run crash check (NOTES 2026-11-13)
             # live: a write to the switch 02F5A5B4 (mod_cheats.c) every frame says which monster; forcebtl.c makes the battles it (+ 0x10000: a boss, alone;
             # bits 24..31: a boss's song, its story battle's or 24, the boss song: forcebtl.c plays it instead of the usual battle song)
             boss = mname.endswith("(boss)")
