@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-02 (92)  The cheats' installer keeps the multiplayer fix
+
+- Bug: installing or updating the cheats after the multiplayer fix broke the build (`undefined reference to card_snapshot_keeps`). `Apply.bat` writes the game files it changes (card.c, input.c, frontend_sdl.c, menu_win32.c) anew from its kept copies in `mods\systemin\pristine`, which didn't have the fix.
+- `optimize-multiplayer.ps1` now applies its patch file by file (only what is missing; a half-overwritten game is repaired) and also patches those kept copies, so `Apply.bat` keeps the fix.
+- The installer puts the `multiplayer-fix` folder into the game folder by itself, and when the fix is in the game it runs it (without building) before `Apply.bat`, so games patched with the older script are repaired too.
+- Checked: on the game that failed, with the kept copies set back to their old state, the installer from the release zip put the folder in, kept the fix and built; `Apply.bat apply` on its own keeps it; `test_session.py`.
+
 ## 2026-12-01 (91)  Multiplayer fix and live autosave (multiplayer-fix/)
 
 - New folder `multiplayer-fix/`: `Optimize multiplayer.bat` runs `optimize-multiplayer.ps1`, which patches the game's own source (`optimize-multiplayer.patch`, made for DQIX Enhanced v36.3) and rebuilds it. Separate from the cheats' patcher; run it after `Apply.bat`. It applies with `git apply`, else with GNU patch and a little tolerance (a game without the cheats applied).

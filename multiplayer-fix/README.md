@@ -11,9 +11,11 @@ A patch for the game itself (DQIX Enhanced **v36.3**, Windows), separate from th
 
 ## Install
 
-1. Close the game.
-2. Download this folder (`multiplayer-fix`) and put it **into your DQIX Enhanced folder** (the one with `BUILD.bat`).
-3. Double-click **`Optimize multiplayer.bat`**. It patches the game's source and rebuilds it (a few minutes).
+1. Install (or update) the cheats with `Install.bat` from the release zip: it puts this folder (`multiplayer-fix`) **into your DQIX Enhanced folder** by itself. (Without the installer: put the folder there yourself, next to `BUILD.bat`.)
+2. Close the game.
+3. In your DQIX Enhanced folder open `multiplayer-fix` and double-click **`Optimize multiplayer.bat`**. It patches the game's source and rebuilds it (a few minutes).
+
+Once it is in, installing or updating the cheats keeps it: the installer runs it again before it builds, and the fix also patches the copies the cheats' `Apply.bat` makes the game's files from.
 
 **Both players need it** (the same version), or the session goes out of sync.
 

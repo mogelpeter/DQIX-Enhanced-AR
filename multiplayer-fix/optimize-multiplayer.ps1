@@ -51,14 +51,12 @@ Patch 'runtime\session.c' `
  'if (air_wait_describe(d, sizeof d, &k)) flog("STUCK'
 
 Write-Host "== Reconnect + live autosave (Cheats > Autosave)"
-# optimize-multiplayer.patch (next to this script): after a broken session the game offers Reconnect (restarts and hosts/joins again
-# with the same code; the guest retries for a minute), and Cheats > Autosave: a live snapshot of the running game every 5 minutes
-# (autosave.snap; a flashing floppy disk in the window's top right), and at start "Continue from autosave".
+# optimize-multiplayer.patch (next to this script): Reconnect after a broken session, Cheats > Autosave (live snapshots of the
+# running game), resume points while playing together. Applied file by file, so a game where only some files lost it (the
+# cheats' Apply.bat writes some files anew from its kept copies) gets just those back. The cheats' kept copies
+# (mods\system\bin\pristine) are patched too, so the next Apply.bat keeps the fix.
 $patchFile = Join-Path $PSScriptRoot 'optimize-multiplayer.patch'
-$snapC = Join-Path $Root 'runtime\snapshot.c'
-if (Test-Path $snapC) {
-    Write-Host "[ok]   reconnect + live autosave (snapshots) already in the game's source"
-} elseif (-not (Test-Path $patchFile)) {
+if (-not (Test-Path $patchFile)) {
     Write-Host "[skip] optimize-multiplayer.patch not found next to this script" -ForegroundColor Yellow
 } else {
     $git = Get-Command git -ErrorAction SilentlyContinue
@@ -70,25 +68,64 @@ if (Test-Path $snapC) {
     foreach ($c in $cands) { if (Test-Path $c) { $gnu = $c; break } }
     if (-not $gnu -and (Test-Path 'C:\msys64\usr\bin\pacman.exe')) {
         Write-Host "       installing GNU patch into MSYS2 (the game's build tools)..."
+        $eap0 = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & 'C:\msys64\usr\bin\pacman.exe' -S --noconfirm --needed patch *> $null
+        $ErrorActionPreference = $eap0
         if (Test-Path 'C:\msys64\usr\bin\patch.exe') { $gnu = 'C:\msys64\usr\bin\patch.exe' }
     }
-    Push-Location $Root
-    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'     # (tools writing to stderr must not stop the script)
-    try {
-        $ok = $false
-        if ($git) {
-            & git apply --check -p1 --whitespace=nowarn --ignore-whitespace $patchFile *> $null
-            if ($LASTEXITCODE -eq 0) { & git apply -p1 --whitespace=nowarn --ignore-whitespace $patchFile *> $null; $ok = ($LASTEXITCODE -eq 0) }
+    if (-not $git -and -not $gnu) {
+        Write-Host "[warn] neither Git for Windows nor the game's MSYS2 build tools were found: install Git for Windows and run this again" -ForegroundColor Yellow
+    } else {
+        # the patch, one piece per file ("diff -ruN a/<path> b/<path>")
+        $text = [IO.File]::ReadAllText($patchFile)
+        $pieces = [regex]::Split($text, '(?m)^(?=diff -ruN )') | Where-Object { $_ -match '^diff -ruN ' }
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("dqix-mpfix-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory $tmp | Out-Null
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'     # (tools writing to stderr must not stop the script)
+        # 0 = in already, 1 = put in now, -1 = doesn't fit
+        function Apply-Piece($dir, $piecePath) {
+            Push-Location $dir
+            try {
+                if ($git) {
+                    & git apply --check -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null
+                    if ($LASTEXITCODE -eq 0) { & git apply -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null; if ($LASTEXITCODE -eq 0) { return 1 } }
+                    & git apply --check -R -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null
+                    if ($LASTEXITCODE -eq 0) { return 0 }
+                }
+                if ($gnu) {
+                    & $gnu -p1 -R -F0 -l -f --dry-run -i $piecePath *> $null
+                    if ($LASTEXITCODE -eq 0) { return 0 }
+                    & $gnu -p1 -F3 -l -N --dry-run -i $piecePath *> $null
+                    if ($LASTEXITCODE -eq 0) { & $gnu -p1 -F3 -l -N --no-backup-if-mismatch -i $piecePath *> $null; if ($LASTEXITCODE -eq 0) { return 1 } }
+                }
+                return -1
+            } finally { Pop-Location }
         }
-        if (-not $ok -and $gnu) {
-            & $gnu -p1 -F3 -l -N --dry-run -i $patchFile *> $null
-            if ($LASTEXITCODE -eq 0) { & $gnu -p1 -F3 -l -N --no-backup-if-mismatch -i $patchFile *> $null; $ok = ($LASTEXITCODE -eq 0) }
-        }
-        if ($ok) { Write-Host "[done] reconnect + live autosave patched into runtime\ and build.mk" -ForegroundColor Green; $changed = $true }
-        elseif (-not $git -and -not $gnu) { Write-Host "[warn] neither Git for Windows nor the game's MSYS2 build tools were found: install Git for Windows and run this again" -ForegroundColor Yellow }
-        else { Write-Host "[warn] the patch doesn't fit this version of the game (made for DQIX Enhanced v36.3): left unchanged" -ForegroundColor Yellow }
-    } finally { $ErrorActionPreference = $eap; Pop-Location }
+        try {
+            $put = 0; $bad = @(); $i = 0
+            foreach ($piece in $pieces) {
+                $i++
+                if ($piece -notmatch '(?m)^\+\+\+ b/(\S+)') { continue }
+                $rel = $Matches[1]
+                $pp = Join-Path $tmp "piece$i.patch"
+                [IO.File]::WriteAllText($pp, $piece)
+                $r = Apply-Piece $Root $pp
+                if ($r -eq 1) { $put++ } elseif ($r -lt 0) { $bad += $rel }
+                # the cheats' kept copy of this file (Apply.bat makes the file anew from it): the fix goes in there too
+                $keep = Join-Path $Root ("mods\system\bin\pristine\" + (Split-Path $rel -Leaf))
+                if ($rel -like 'runtime/*' -and (Test-Path $keep) -and (Select-String -Path (Join-Path $Root $rel.Replace('/', '\')) -Pattern '>>> mods:' -SimpleMatch -Quiet)) {
+                    $kd = Join-Path $tmp "keep$i"; New-Item -ItemType Directory (Join-Path $kd 'runtime') -Force | Out-Null
+                    Copy-Item $keep (Join-Path $kd $rel.Replace('/', '\'))
+                    $kr = Apply-Piece $kd $pp
+                    if ($kr -eq 1) { Copy-Item (Join-Path $kd $rel.Replace('/', '\')) $keep -Force }
+                    elseif ($kr -lt 0) { Write-Host "[warn] the cheats' kept copy of $rel doesn't take the fix: after the cheats' Apply.bat run this again" -ForegroundColor Yellow }
+                }
+            }
+            if ($bad.Count) { Write-Host ("[warn] doesn't fit this version of the game (made for DQIX Enhanced v36.3): " + ($bad -join ', ')) -ForegroundColor Yellow }
+            if ($put) { Write-Host "[done] reconnect + live autosave: $put file(s) patched" -ForegroundColor Green; $changed = $true }
+            elseif (-not $bad.Count) { Write-Host "[ok]   reconnect + live autosave already in the game's source" }
+        } finally { $ErrorActionPreference = $eap; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 if (($Build -or $changed) -and -not $NoBuild) {
