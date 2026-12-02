@@ -15,7 +15,7 @@
     -Build  rebuilds even if nothing changed
     -Peer   a friend's Tailscale name or IP: reports whether the link is direct or via DERP relay
 #>
-param([string]$Root, [switch]$Build, [switch]$NoBuild, [string]$Peer)
+param([string]$Root, [switch]$Build, [switch]$NoBuild, [switch]$Quiet, [string]$Peer)   # -Quiet: no network checks (the cheats' Apply.bat runs it this way: exit code 10 = it changed something)
 $ErrorActionPreference = 'Stop'
 if (-not $Root) {   # the game folder: this script's folder, the one above it (multiplayer-fix inside the game folder), or the current one
     foreach ($c in @($PSScriptRoot, (Split-Path $PSScriptRoot -Parent), (Get-Location).Path)) {
@@ -55,6 +55,21 @@ Write-Host "== Reconnect + live autosave (Cheats > Autosave)"
 # running game), resume points while playing together. Applied file by file, so a game where only some files lost it (the
 # cheats' Apply.bat writes some files anew from its kept copies) gets just those back. The cheats' kept copies
 # (mods\system\bin\pristine) are patched too, so the next Apply.bat keeps the fix.
+# the fix's own new files (files\runtime\*): copied in whenever they differ, so they always match this version of the fix
+$filesDir = Join-Path $PSScriptRoot 'files'
+if (Test-Path -LiteralPath $filesDir) {
+    $own = 0
+    foreach ($f in @(Get-ChildItem -LiteralPath $filesDir -Recurse -File)) {
+        $rel = $f.FullName.Substring($filesDir.Length).TrimStart('\', '/')
+        $dst = Join-Path $Root $rel
+        if (-not (Test-Path -LiteralPath $dst) -or -not (@(Compare-Object ([IO.File]::ReadAllBytes($f.FullName)) ([IO.File]::ReadAllBytes($dst))).Count -eq 0)) {
+            $dir = Split-Path -Parent $dst
+            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force; $own++
+        }
+    }
+    if ($own) { Write-Host "[done] $own file(s) of the fix put in" -ForegroundColor Green; $changed = $true }
+}
 $patchFile = Join-Path $PSScriptRoot 'optimize-multiplayer.patch'
 if (-not (Test-Path $patchFile)) {
     Write-Host "[skip] optimize-multiplayer.patch not found next to this script" -ForegroundColor Yellow
@@ -110,7 +125,7 @@ if (-not (Test-Path $patchFile)) {
                 $pp = Join-Path $tmp "piece$i.patch"
                 [IO.File]::WriteAllText($pp, $piece)
                 $r = Apply-Piece $Root $pp
-                if ($r -eq 1) { $put++ } elseif ($r -lt 0) { $bad += $rel }
+                if ($r -eq 1) { $put++; Write-Host "       patched $rel" } elseif ($r -lt 0) { $bad += $rel }
                 # the cheats' kept copy of this file (Apply.bat makes the file anew from it): the fix goes in there too
                 $keep = Join-Path $Root ("mods\system\bin\pristine\" + (Split-Path $rel -Leaf))
                 if ($rel -like 'runtime/*' -and (Test-Path $keep) -and (Select-String -Path (Join-Path $Root $rel.Replace('/', '\')) -Pattern '>>> mods:' -SimpleMatch -Quiet)) {
@@ -136,6 +151,7 @@ if (($Build -or $changed) -and -not $NoBuild) {
     & cmd /c "`"$(Join-Path $Root 'BUILD.bat')`""
 } elseif ($changed) { Write-Host "Patched, not rebuilt (-NoBuild): run BUILD.bat so the changes take effect." -ForegroundColor Cyan }
 
+if ($Quiet) { if ($changed) { exit 10 } else { exit 0 } }
 Write-Host "`n== Multiplayer checks"
 $ts = Get-Command tailscale -ErrorAction SilentlyContinue
 if ($ts) {

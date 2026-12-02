@@ -1,6 +1,6 @@
 diff -ruN a/build.mk b/build.mk
 --- a/build.mk	2026-12-01 23:07:08.204336800 +0100
-+++ b/build.mk	2026-12-01 23:49:27.905493700 +0100
++++ b/build.mk	2026-12-02 01:47:23.691399400 +0100
 @@ -71,15 +71,32 @@
  # RES: optional extra objects for the program only, e.g. the Windows icon
  # resource the build makes from the ROM (tools/rom_icon.py)
@@ -39,7 +39,7 @@ diff -ruN a/build.mk b/build.mk
  CORE_LDFLAGS ?= -lpthread
 diff -ruN a/runtime/air.c b/runtime/air.c
 --- a/runtime/air.c	2026-12-01 21:48:20.230911800 +0100
-+++ b/runtime/air.c	2026-12-01 23:49:27.280326200 +0100
++++ b/runtime/air.c	2026-12-02 01:47:23.095831900 +0100
 @@ -46,6 +46,8 @@
      AirInput in[AIR_MAX];
      volatile uint64_t hash_frame[AIR_MAX][HASHN];  /* frame + 1 (0 = empty) */
@@ -104,7 +104,7 @@ diff -ruN a/runtime/air.c b/runtime/air.c
 +}
 diff -ruN a/runtime/card.c b/runtime/card.c
 --- a/runtime/card.c	2026-12-01 21:48:20.220475200 +0100
-+++ b/runtime/card.c	2026-12-01 23:49:27.289096500 +0100
++++ b/runtime/card.c	2026-12-02 01:47:23.104077700 +0100
 @@ -3,6 +3,14 @@
  #include <stdio.h>
  #include <stdlib.h>
@@ -163,7 +163,7 @@ diff -ruN a/runtime/card.c b/runtime/card.c
 +}
 diff -ruN a/runtime/chat.c b/runtime/chat.c
 --- a/runtime/chat.c	2026-12-01 21:48:20.245990600 +0100
-+++ b/runtime/chat.c	2026-12-01 23:49:27.297921600 +0100
++++ b/runtime/chat.c	2026-12-02 02:07:36.367711300 +0100
 @@ -5,10 +5,12 @@
  #include <stdlib.h>
  #include <string.h>
@@ -177,7 +177,7 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
  
  static const char* const QUICK[] = {
      "Ready!", "Wait for me!", "Let's go!", "On my way!", "Over here!", "Thanks!",
-@@ -326,3 +328,80 @@
+@@ -326,3 +328,81 @@
      return g_out;
  }
  void chat_layer_size(int* w, int* h) { *w = LW; *h = LH; }
@@ -230,9 +230,10 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
 +    }
 +    {   long when = 0; int ok = snapshot_last(NULL, 0, &when, NULL);          /* written (the next frame takes it) */
 +        if (ok == 1 && when != last_snap) { last_snap = when; flash_until_ms = ms + 3500; } }
-+    if (backup_last_write() != last_seen) { last_seen = backup_last_write(); flash_until_ms = ms + 3500; }
++    last_seen = backup_last_write();                              /* (a church save doesn't show the mark: only an autosave does) */
 +    int flashing = ms < flash_until_ms;
 +    int phase = flashing ? 1 + (int)((ms / 350) & 1) : 0;         /* 0 resting, 1 and 2: the two beats of the flash */
++    if (!flashing) { g_mk_phase = 0; return NULL; }                   /* the mark is only on screen while an autosave is being written */
 +    float px = wh * 0.022f; if (px < 13) px = 13; if (px > 26) px = 26;
 +    int pad = (int)(px * 0.45f), ic = (int)(px * 1.3f), w = ic + 2 * pad, h = ic + 2 * pad, m = (int)(px * 0.7f);
 +    rect[0] = ww - m - w; rect[1] = m; rect[2] = w; rect[3] = h;
@@ -260,7 +261,7 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
 +void savemark_layer_size(int* w, int* h) { *w = g_mk_w; *h = g_mk_h; }
 diff -ruN a/runtime/chat.h b/runtime/chat.h
 --- a/runtime/chat.h	2026-12-01 21:48:20.264236400 +0100
-+++ b/runtime/chat.h	2026-12-01 23:49:27.683638500 +0100
++++ b/runtime/chat.h	2026-12-02 01:47:23.485092200 +0100
 @@ -18,3 +18,5 @@
   * gets where it goes (x, y, w, h in window pixels; w 0: not shown). */
  const uint8_t* chat_draw(int ww, int wh, int* rect);
@@ -269,8 +270,8 @@ diff -ruN a/runtime/chat.h b/runtime/chat.h
 +void savemark_layer_size(int* w, int* h);
 diff -ruN a/runtime/coro.h b/runtime/coro.h
 --- a/runtime/coro.h	2026-12-01 21:48:20.255901800 +0100
-+++ b/runtime/coro.h	2026-12-01 23:49:27.689296400 +0100
-@@ -1,25 +1,31 @@
++++ b/runtime/coro.h	2026-12-02 01:47:23.490730800 +0100
+@@ -1,25 +1,32 @@
  /* Minimal coroutines: one native stack per game thread.
 - * Windows uses Fibers; everything else uses ucontext. */
 + *
@@ -282,6 +283,7 @@ diff -ruN a/runtime/coro.h b/runtime/coro.h
  #pragma once
  #include <stdlib.h>
 +#include <stdint.h>
++#define DQIX_CORO_OWN 1      /* this is the multiplayer fix's coro.h (coro_win64.c, snapshot.c build to nothing without it) */
  
  #ifdef _WIN32
 -#include <windows.h>
@@ -314,79 +316,9 @@ diff -ruN a/runtime/coro.h b/runtime/coro.h
      c->ctx.uc_link = NULL;
      makecontext(&c->ctx, fn, 0);
  }
-diff -ruN a/runtime/coro_win64.c b/runtime/coro_win64.c
---- a/runtime/coro_win64.c	1970-01-01 01:00:00.000000000 +0100
-+++ b/runtime/coro_win64.c	2026-12-01 23:49:27.321135300 +0100
-@@ -0,0 +1,66 @@
-+/* The coroutine switch for Windows x64 (coro.h).
-+ *
-+ * dq_coro_swap(&from_sp, to_sp) saves the callee-saved registers (rbx rbp rdi
-+ * rsi r12-r15, xmm6-xmm15) and the thread's stack bounds from the TIB
-+ * (StackBase gs:0x08, StackLimit gs:0x10, DeallocationStack gs:0x1478) on the
-+ * current stack, stores the stack pointer, then loads the other stack and
-+ * restores the same from it. A new coroutine's stack is laid out as if it had
-+ * been switched out just before its first instruction (dq_coro_prepare); it
-+ * starts in dq_coro_start, which calls fn(). */
-+#ifdef _WIN32
-+#include <stdint.h>
-+#include <string.h>
-+#include "coro.h"
-+
-+__asm__(
-+    ".text\n"
-+    ".globl dq_coro_swap\n"
-+    ".def dq_coro_swap; .scl 2; .type 32; .endef\n"
-+    "dq_coro_swap:\n"
-+    "    push %rbp\n    push %rbx\n    push %rdi\n    push %rsi\n"
-+    "    push %r12\n    push %r13\n    push %r14\n    push %r15\n"
-+    "    sub $160, %rsp\n"
-+    "    movdqu %xmm6, 0(%rsp)\n    movdqu %xmm7, 16(%rsp)\n    movdqu %xmm8, 32(%rsp)\n    movdqu %xmm9, 48(%rsp)\n"
-+    "    movdqu %xmm10, 64(%rsp)\n  movdqu %xmm11, 80(%rsp)\n   movdqu %xmm12, 96(%rsp)\n   movdqu %xmm13, 112(%rsp)\n"
-+    "    movdqu %xmm14, 128(%rsp)\n movdqu %xmm15, 144(%rsp)\n"
-+    "    pushq %gs:0x08\n    pushq %gs:0x10\n    pushq %gs:0x1478\n"
-+    "    mov %rsp, (%rcx)\n"
-+    "    mov %rdx, %rsp\n"
-+    "    popq %gs:0x1478\n    popq %gs:0x10\n    popq %gs:0x08\n"
-+    "    movdqu 0(%rsp), %xmm6\n    movdqu 16(%rsp), %xmm7\n    movdqu 32(%rsp), %xmm8\n    movdqu 48(%rsp), %xmm9\n"
-+    "    movdqu 64(%rsp), %xmm10\n  movdqu 80(%rsp), %xmm11\n   movdqu 96(%rsp), %xmm12\n   movdqu 112(%rsp), %xmm13\n"
-+    "    movdqu 128(%rsp), %xmm14\n movdqu 144(%rsp), %xmm15\n"
-+    "    add $160, %rsp\n"
-+    "    pop %r15\n    pop %r14\n    pop %r13\n    pop %r12\n"
-+    "    pop %rsi\n    pop %rdi\n    pop %rbx\n    pop %rbp\n"
-+    "    ret\n"
-+    ".globl dq_coro_start\n"
-+    ".def dq_coro_start; .scl 2; .type 32; .endef\n"
-+    "dq_coro_start:\n"                       /* entered by ret: rsp % 16 == 8, like a function's entry */
-+    "    sub $40, %rsp\n"
-+    "    call *%r12\n"
-+    "    ud2\n");
-+
-+void dq_coro_start(void);
-+
-+void dq_coro_prepare(Coro* c, void (*fn)(void), void* stack_lo, size_t size) {
-+    uintptr_t top = ((uintptr_t)stack_lo + size) & ~(uintptr_t)15;
-+    uint64_t* a = (uint64_t*)(top - 16);     /* the "return address" the first switch returns to (16-aligned) */
-+    a[1] = 0;
-+    a[0] = (uint64_t)(uintptr_t)dq_coro_start;
-+    uint64_t* p = a;
-+    *--p = 0;                                /* rbp */
-+    *--p = 0;                                /* rbx */
-+    *--p = 0;                                /* rdi */
-+    *--p = 0;                                /* rsi */
-+    *--p = (uint64_t)(uintptr_t)fn;          /* r12: what dq_coro_start calls */
-+    *--p = 0;                                /* r13 */
-+    *--p = 0;                                /* r14 */
-+    *--p = 0;                                /* r15 */
-+    p -= 20; memset(p, 0, 160);              /* xmm6-xmm15 */
-+    *--p = (uint64_t)top;                    /* StackBase */
-+    *--p = (uint64_t)(uintptr_t)stack_lo;    /* StackLimit (the whole stack is committed) */
-+    *--p = (uint64_t)(uintptr_t)stack_lo;    /* DeallocationStack */
-+    c->sp = p;
-+}
-+#endif
 diff -ruN a/runtime/cpu_bios.c b/runtime/cpu_bios.c
 --- a/runtime/cpu_bios.c	2026-12-01 21:48:20.239752800 +0100
-+++ b/runtime/cpu_bios.c	2026-12-01 23:49:27.323196400 +0100
++++ b/runtime/cpu_bios.c	2026-12-02 01:47:23.136595300 +0100
 @@ -396,3 +396,7 @@
      report_write(reason);
      rt_exit(1);
@@ -397,7 +329,7 @@ diff -ruN a/runtime/cpu_bios.c b/runtime/cpu_bios.c
 +void cpu_bios_snapshot_keeps(void) { snapshot_keep(&g_log_level, sizeof g_log_level); }
 diff -ruN a/runtime/dispatch.c b/runtime/dispatch.c
 --- a/runtime/dispatch.c	2026-12-01 21:48:20.242867600 +0100
-+++ b/runtime/dispatch.c	2026-12-01 23:49:27.333039500 +0100
++++ b/runtime/dispatch.c	2026-12-02 01:47:23.146445600 +0100
 @@ -313,3 +313,10 @@
  void dispatch7_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c7, c, target, from); }
  void interp_stub(Cpu* c, uint32_t addr) { interp_call(core_of(c), addr); }
@@ -411,7 +343,7 @@ diff -ruN a/runtime/dispatch.c b/runtime/dispatch.c
 +}
 diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
 --- a/runtime/frontend_sdl.c	2026-12-01 21:48:20.238687800 +0100
-+++ b/runtime/frontend_sdl.c	2026-12-01 23:49:27.355202300 +0100
++++ b/runtime/frontend_sdl.c	2026-12-02 01:47:23.167525900 +0100
 @@ -33,6 +33,7 @@
  #endif
  #include "nds.h"
@@ -420,7 +352,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
  #include "chat.h"
  #include "frontend.h"
  #include "gl_render.h"
-@@ -637,6 +638,11 @@
+@@ -637,6 +638,13 @@
  static char g_player_name[32] = "";              /* sessions: what friends see */
  static int g_session_port = SESSION_PORT;
  static int g_update_auto = 1;                    /* look for a new stable version at start */
@@ -429,10 +361,12 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
 +int autosave_enabled_any(void);
 +static void env_set(const char* k, const char* v);
 +static void autosave_toggle(void);
++static void autosave_edit(void);
++static void autosave_retire(void);
  /* ---------------------------------------------------------------- the daily player count
   * (Help > Count me...; README "The player count"): once a day the relay counts this game.
   * Sent: the version, the system, the game's region, and the day and number the relay gave
-@@ -735,6 +741,7 @@
+@@ -735,6 +743,7 @@
          }
          if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
          if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
@@ -440,7 +374,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
          if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
          if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
          if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
-@@ -917,6 +924,7 @@
+@@ -917,6 +926,7 @@
      fprintf(f, "player_name = %s\n", g_player_name);
      fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
      fprintf(f, "update_check = %d\n", g_update_auto);
@@ -448,7 +382,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
      fprintf(f, "player_count = %d\n", g_count_me);
      fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
-@@ -1197,10 +1205,13 @@
+@@ -1197,10 +1207,13 @@
          for (int i = 0; i < N_DRAWN; i++) names[i] = SHELLS[i].name;
          for (int i = 0; i < g_nskins; i++) names[N_DRAWN + i] = g_skins[i].name;
          menu_init(g_win, names, N_SHELLS);
@@ -462,7 +396,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
          if (g_update_auto && !session_requested() && update_project_dir()) update_check_async();
          player_count_start();
          update_actual();
-@@ -2277,6 +2288,12 @@
+@@ -2277,6 +2290,12 @@
          for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
          if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
      }
@@ -475,7 +409,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      gl_present(&v);
      window_shot_hook(w, h, 0);
      if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
-@@ -2367,6 +2384,7 @@
+@@ -2367,6 +2386,7 @@
      int wide = g_wide && g_gl && !g_side_by_side;
      menu_check(MI_PAUSE, g_paused);
      menu_check(MI_UPDATE_AUTO, g_update_auto);
@@ -483,7 +417,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      menu_check(MI_COUNT_ME, g_count_me);
      menu_check(MI_TURBO, g_turbo);
      menu_check(MI_DLC, g_opt.dlc);
-@@ -2738,6 +2756,75 @@
+@@ -2738,6 +2758,116 @@
      if (v) setenv(k, v, 1); else unsetenv(k);
  #endif
  }
@@ -509,6 +443,47 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
 +    env_set("DQIX_RESUME_POINTS", g_autosave ? "1" : NULL);           /* (the next session)*/
 +    menu_sync();
 +    notice(g_autosave ? "Autosave on: a snapshot every 5 minutes" : "Autosave off");
++}
++/* a save from the save editor or Import replaced the save: the autosaves are older than it (loading one would bring the
++ * old save back), so they are put aside as <file>.old and not offered any more */
++static void autosave_retire(void) {
++    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    for (int i = 0; i < 2; i++) {
++        char old[64]; snprintf(old, sizeof old, "%s.old", files[i]);
++        FILE* f = fopen(files[i], "rb"); if (!f) continue; fclose(f);
++        remove(old); rename(files[i], old);
++    }
++}
++/* Cheats > Save editor: the save in the newest autosave. The save the snapshot holds (as it was when it was taken) goes
++ * to mods\system\bin\autosave-save.sav and the save editor opens it (dqix-editor.exe --save); Export there makes it the
++ * game's save (the game starts again with it, like any export) */
++static void autosave_edit(void) {
++    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    const char* root = update_project_dir();
++    if (!root) { info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The game's folder couldn't be found.", g_win); return; }
++    char out[1100], exe[1100];
++    snprintf(out, sizeof out, "%s\\mods\\system\\bin\\autosave-save.sav", root);
++    snprintf(exe, sizeof exe, "%s\\mods\\system\\bin\\dqix-editor.exe", root);
++    int i = 0;
++    while (i < 2 && !snapshot_extract_save(files[i], out)) i++;
++    if (i == 2) {
++        info_box(SDL_MESSAGEBOX_INFORMATION, "Save editor", "There is no autosave of this version of the game yet (Cheats > Autosave makes them).", g_win);
++        return;
++    }
++#ifdef _WIN32
++    FILE* t = fopen(exe, "rb");
++    if (!t) { info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The save editor comes with the cheats (DQIX Enhanced AR): install them, then try again.", g_win); return; }
++    fclose(t);
++    char cmd[3400]; snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --editor party --save \"%s\"", exe, root, out);
++    wchar_t wcmd[3400], wroot[1100];
++    MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wcmd, 3400); MultiByteToWideChar(CP_UTF8, 0, root, -1, wroot, 1100);
++    STARTUPINFOW si; memset(&si, 0, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
++    if (!CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, wroot, &si, &pi)) {
++        info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The save editor couldn't be started.", g_win); return;
++    }
++    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
++    notice("The save editor opens the save from the autosave");
++#endif
 +}
 +static void autosave_offer(void) {
 +    if (!g_win || session_requested() || getenv("DQIX_SNAPSHOT_LOAD") || !autosave_enabled()) return;
@@ -559,15 +534,24 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
  /* before playing with strangers: the save as it is now, kept in backups/ */
  static void room_backup(void) {
  #ifdef _WIN32
-@@ -3860,6 +3947,7 @@
+@@ -3144,6 +3274,7 @@
+     save_backup_copy(kept, sizeof kept);
+     if (!kept[0]) { info_box(SDL_MESSAGEBOX_ERROR, "Import a save", "Your current save couldn't be copied to save-backups, so nothing was changed.", g_win); return; }
+     backup_replace(buf, size);
++    autosave_retire();                                             /* (older than this save: not offered any more) */
+     restart_with(NULL);
+ }
+ 
+@@ -3860,6 +3991,8 @@
      case MI_UPDATE: update_menu(); break;
      /* <<< mods */
      case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
 +    case MI_AUTOSAVE: autosave_toggle(); break;
++    case MI_AUTOSAVE_EDIT: autosave_edit(); break;
      case MI_COUNT_ME:
          g_count_me = !g_count_me;
          if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
-@@ -4168,6 +4256,7 @@
+@@ -4168,6 +4301,7 @@
          const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
          if (cm && g_win) notice("%s", cm);
      }
@@ -577,7 +561,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
          chat_frame();
 diff -ruN a/runtime/gl_render.c b/runtime/gl_render.c
 --- a/runtime/gl_render.c	2026-12-01 21:48:20.216788300 +0100
-+++ b/runtime/gl_render.c	2026-12-01 23:49:27.363418800 +0100
++++ b/runtime/gl_render.c	2026-12-02 01:47:23.175297000 +0100
 @@ -744,6 +744,7 @@
  static GLuint prog_poly, prog_post, prog_comp, prog_copy, prog_piece, prog_screen, prog_ghost, prog_ff, prog_ovl;
  static GLuint ovl_tex; static int ovl_w, ovl_h;                 /* the in-game menu (gl_set_overlay) */
@@ -627,7 +611,7 @@ diff -ruN a/runtime/gl_render.c b/runtime/gl_render.c
      if (!ovl_tex) p_glGenTextures(1, &ovl_tex);
 diff -ruN a/runtime/gl_render.h b/runtime/gl_render.h
 --- a/runtime/gl_render.h	2026-12-01 21:48:20.211608000 +0100
-+++ b/runtime/gl_render.h	2026-12-01 23:49:27.716635600 +0100
++++ b/runtime/gl_render.h	2026-12-02 01:47:23.517195300 +0100
 @@ -55,12 +55,14 @@
      int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
      int overlay;                                      /* draw the in-game menu's layer on top (gl_set_overlay) */
@@ -645,7 +629,7 @@ diff -ruN a/runtime/gl_render.h b/runtime/gl_render.h
  int gl_ui_unshift(int* x, int y);
 diff -ruN a/runtime/gpu3d.c b/runtime/gpu3d.c
 --- a/runtime/gpu3d.c	2026-12-01 21:48:20.183379200 +0100
-+++ b/runtime/gpu3d.c	2026-12-01 23:49:27.378821200 +0100
++++ b/runtime/gpu3d.c	2026-12-02 01:47:23.189817300 +0100
 @@ -2071,3 +2071,7 @@
      clip_dirty = 1;
      cur_bank = 0; cur_vram = vram_bank_v; cur_pram = pram;
@@ -656,7 +640,7 @@ diff -ruN a/runtime/gpu3d.c b/runtime/gpu3d.c
 +void gpu3d_snapshot_keeps(void) { snapshot_keep(&g_renderer3d, sizeof g_renderer3d); }
 diff -ruN a/runtime/input.c b/runtime/input.c
 --- a/runtime/input.c	2026-12-01 21:48:20.206938600 +0100
-+++ b/runtime/input.c	2026-12-01 23:49:27.388675300 +0100
++++ b/runtime/input.c	2026-12-02 01:47:23.199566000 +0100
 @@ -302,3 +302,13 @@
      if (channel == 4) return 0xF00;                   /* Z2 */
      return 0x800;
@@ -673,7 +657,7 @@ diff -ruN a/runtime/input.c b/runtime/input.c
 +}
 diff -ruN a/runtime/io.c b/runtime/io.c
 --- a/runtime/io.c	2026-12-01 21:48:20.189584000 +0100
-+++ b/runtime/io.c	2026-12-01 23:49:27.405150300 +0100
++++ b/runtime/io.c	2026-12-02 01:47:23.214613500 +0100
 @@ -3,6 +3,7 @@
  #include <math.h>
  #include <stdlib.h>
@@ -701,7 +685,7 @@ diff -ruN a/runtime/io.c b/runtime/io.c
 +void io_snapshot_keeps(void) { snapshot_keep(&g_frame_limit, sizeof g_frame_limit); }
 diff -ruN a/runtime/main.c b/runtime/main.c
 --- a/runtime/main.c	2026-12-01 21:48:20.193776400 +0100
-+++ b/runtime/main.c	2026-12-01 23:49:27.428351500 +0100
++++ b/runtime/main.c	2026-12-02 01:47:23.237871900 +0100
 @@ -76,6 +76,7 @@
  char** g_argv;
  int dqix_main(int argc, char** argv) {
@@ -727,12 +711,12 @@ diff -ruN a/runtime/main.c b/runtime/main.c
 +}
 diff -ruN a/runtime/menu.h b/runtime/menu.h
 --- a/runtime/menu.h	2026-12-01 21:48:20.195867000 +0100
-+++ b/runtime/menu.h	2026-12-01 23:49:27.726440700 +0100
++++ b/runtime/menu.h	2026-12-02 01:47:23.520805500 +0100
 @@ -36,6 +36,7 @@
       * matches the settings is ticked */
      MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
      MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
-+    MI_AUTOSAVE = 380,                                                  /* Cheats > Autosave (snapshot.c) */
++    MI_AUTOSAVE = 380, MI_AUTOSAVE_EDIT,                                                  /* Cheats > Autosave (snapshot.c) */
      /* the Cheats menu: 400.. (cheats.h) */
  };
  
@@ -746,7 +730,7 @@ diff -ruN a/runtime/menu.h b/runtime/menu.h
  
 diff -ruN a/runtime/menu_items.c b/runtime/menu_items.c
 --- a/runtime/menu_items.c	2026-12-01 21:48:20.168842500 +0100
-+++ b/runtime/menu_items.c	2026-12-01 23:49:27.447416900 +0100
++++ b/runtime/menu_items.c	2026-12-02 01:47:23.256924800 +0100
 @@ -189,6 +189,7 @@
          SEP,
          IT(MI_MODS_HELP, "&What is this?", NULL),
@@ -765,8 +749,8 @@ diff -ruN a/runtime/menu_items.c b/runtime/menu_items.c
          IT(MI_UPDATE, "Check for &updates...", NULL),
 diff -ruN a/runtime/menu_win32.c b/runtime/menu_win32.c
 --- a/runtime/menu_win32.c	2026-12-01 21:48:20.196921300 +0100
-+++ b/runtime/menu_win32.c	2026-12-01 23:49:27.455623700 +0100
-@@ -203,6 +203,23 @@
++++ b/runtime/menu_win32.c	2026-12-02 01:47:23.263122100 +0100
+@@ -203,6 +203,24 @@
      if (g_hwnd2 && IsWindow(g_hwnd2)) SetMenu(g_hwnd2, on ? g_bar2 : NULL);
  }
  
@@ -784,13 +768,14 @@ diff -ruN a/runtime/menu_win32.c b/runtime/menu_win32.c
 +        InsertMenuW(g_bar, (UINT)at, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)ch, L"&Cheats");
 +    }
 +    item(ch, MI_AUTOSAVE, L"&Autosave (a snapshot after battles, cutscenes and new places; asks at start whether to continue)");
++    item(ch, MI_AUTOSAVE_EDIT, L"Save editor: the save in the &newest autosave...");
 +    if (g_hwnd) DrawMenuBar(g_hwnd);
 +}
 +
  void menu_check_os(int id, int on) {
      if (g_bar) CheckMenuItem(g_bar, (UINT)id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
  }
-@@ -770,6 +787,7 @@
+@@ -770,6 +788,7 @@
  void menu_enable_os(int id, int on) { (void)id; (void)on; }
  int menu_command(const SDL_Event* e) { (void)e; return 0; }
  #endif
@@ -800,8 +785,15 @@ diff -ruN a/runtime/menu_win32.c b/runtime/menu_win32.c
  void volume_window_refresh(void) {}
 diff -ruN a/runtime/nds.h b/runtime/nds.h
 --- a/runtime/nds.h	2026-12-01 21:48:20.200663500 +0100
-+++ b/runtime/nds.h	2026-12-01 23:49:27.750034400 +0100
-@@ -180,6 +180,7 @@
++++ b/runtime/nds.h	2026-12-02 01:47:23.539372100 +0100
+@@ -1,5 +1,6 @@
+ /* DQIX PC runtime: shared state for the emulated DS hardware (both CPUs). */
+ #pragma once
++#define DQIX_MPFIX 1        /* the multiplayer fix's parts of this header are in (snapshot.c builds to nothing without it) */
+ #include <stdint.h>
+ #include <stddef.h>
+ #include <stdio.h>
+@@ -180,6 +181,7 @@
  void backup_replace(const uint8_t* img, uint32_t size);      /* a new save, written at once */
  const char* backup_path(void);
  void backup_flush(void);
@@ -809,7 +801,7 @@ diff -ruN a/runtime/nds.h b/runtime/nds.h
  const uint8_t* backup_image(uint32_t* size);   /* the save as the game will see it */
  int backup_unlock_dlc(void);              /* downloadable quests + special guests (see card.c) */
  void math_div(void);
-@@ -216,6 +217,8 @@
+@@ -216,6 +218,8 @@
  void threads_after_irq(Cpu* c);
  void* threads_current_coro(Core* k);
  void threads_start_arm7(uint32_t entry);
@@ -820,7 +812,7 @@ diff -ruN a/runtime/nds.h b/runtime/nds.h
  /* ---- BIOS ---- */
 diff -ruN a/runtime/session.c b/runtime/session.c
 --- a/runtime/session.c	2026-12-01 21:48:20.203809800 +0100
-+++ b/runtime/session.c	2026-12-01 23:49:27.564649200 +0100
++++ b/runtime/session.c	2026-12-02 01:47:23.366565800 +0100
 @@ -11,6 +11,7 @@
  #include "upnp.h"
  #include "portmap.h"
@@ -1196,7 +1188,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
          int n = atoi(e + 6); if (n < 2) n = 2; if (n > SESSION_MAX) n = SESSION_MAX;
 diff -ruN a/runtime/session.h b/runtime/session.h
 --- a/runtime/session.h	2026-12-01 21:48:20.186999600 +0100
-+++ b/runtime/session.h	2026-12-01 23:49:27.768631500 +0100
++++ b/runtime/session.h	2026-12-02 01:47:23.556380500 +0100
 @@ -59,6 +59,9 @@
      int desync;
  } SessionInfo;
@@ -1207,332 +1199,9 @@ diff -ruN a/runtime/session.h b/runtime/session.h
  void session_start_now(void);             /* host: everyone is here */
  void session_cancel(void);
  void session_set_name(const char* name);
-diff -ruN a/runtime/snapshot.c b/runtime/snapshot.c
---- a/runtime/snapshot.c	1970-01-01 01:00:00.000000000 +0100
-+++ b/runtime/snapshot.c	2026-12-01 23:49:27.572382400 +0100
-@@ -0,0 +1,300 @@
-+/* Live snapshots of the running game (like an emulator's savestates).
-+ *
-+ * The emulated DS's whole state is (build.mk, SNAP_CORE): the variables of the
-+ * emulation's files, which the build puts into two sections of their own
-+ * (.dqd, .dqb), and the native stacks of the game's threads (threads.c: one
-+ * region at a fixed address). The program always loads at the same address, so
-+ * the pointers in that state stay valid in another run of the same build.
-+ *
-+ * Taking one: snapshot_request() asks; at the next frame (io.c, right before
-+ * the window's frame, on the ARM9's stack) snapshot_point() switches to a
-+ * helper stack of its own, which writes the sections and the used part of
-+ * every thread's stack to the file, then switches back. Loading one:
-+ * snapshot_boot() (threads_run_arm9, instead of starting the game) reads the
-+ * file, copies it all back and continues in the thread that took it, as if the
-+ * switch had just returned.
-+ *
-+ * Kept across a load (snapshot_keep): what belongs to this run, not to the
-+ * game - pointers to this run's heap (the ROM, the overlays' images, the
-+ * function tables), the save chip and its file (a load never changes your save
-+ * file), test settings.
-+ *
-+ * File: "DQIXSNP1", version, build (hash of the program's code), frame, time,
-+ * section sizes, then the sections, then regions {address, length, bytes}. */
-+#include <stdio.h>
-+#include <stdlib.h>
-+#include <string.h>
-+#include <time.h>
-+#include "nds.h"
-+#include "coro.h"
-+#include "snapshot.h"
-+#include "session.h"
-+
-+int threads_stack_regions(void** lo, size_t* len, int max);
-+int threads_on_arm9_thread(void);
-+Coro* threads_current_arm9_coro(void);
-+void threads_after_snapshot_load(void);
-+void threads_commit_live_stacks(void);
-+
-+#ifdef _WIN32
-+#include <windows.h>
-+
-+#define SNAP_MAGIC "DQIXSNP1"
-+#define SNAP_VERSION 1u
-+#define MAX_KEEP 256
-+#define MAX_REGIONS 160
-+
-+typedef struct { void* p; size_t n; } Keep;
-+static Keep g_keep[MAX_KEEP]; static int g_nkeep;
-+static int g_inited, g_ok;
-+static uint8_t *g_dqd, *g_dqb; static size_t g_dqd_n, g_dqb_n;
-+static uint64_t g_build;
-+static char g_want_path[600]; static volatile int g_want;
-+static char g_last_path[600]; static volatile long g_last_time; static volatile int g_last_ok = -1;
-+static volatile uint64_t g_last_frame;
-+
-+void snapshot_keep(void* p, size_t n) {
-+    if (g_nkeep < MAX_KEEP) { g_keep[g_nkeep].p = p; g_keep[g_nkeep].n = n; g_nkeep++; }
-+}
-+
-+static uint8_t* own_module(void) {         /* the program, or this copy of dqixcore.dll */
-+    HMODULE h = NULL;
-+    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)(void*)&own_module, &h);
-+    return (uint8_t*)h;
-+}
-+static int find_section(const char* name, uint8_t** p, size_t* n) {
-+    uint8_t* m = own_module();
-+    IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
-+    IMAGE_SECTION_HEADER* s = IMAGE_FIRST_SECTION(nt);
-+    for (unsigned i = 0; i < nt->FileHeader.NumberOfSections; i++)
-+        if (!strncmp((const char*)s[i].Name, name, 8)) { *p = m + s[i].VirtualAddress; *n = s[i].Misc.VirtualSize; return 1; }
-+    return 0;
-+}
-+
-+void card_snapshot_keeps(void); void dispatch_snapshot_keeps(void); void main_snapshot_keeps(void);
-+void input_snapshot_keeps(void); void gpu3d_snapshot_keeps(void); void threads_snapshot_keeps(void);
-+void io_snapshot_keeps(void); void cpu_bios_snapshot_keeps(void); void air_snapshot_keeps(void);
-+
-+static void init(void) {
-+    if (g_inited) return;
-+    g_inited = 1;
-+    uint8_t* m = own_module();
-+    IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)(m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
-+    uint8_t* sb; size_t ss;
-+    g_ok = (uintptr_t)m == (uintptr_t)nt->OptionalHeader.ImageBase      /* loaded where it was linked */
-+        && find_section(".dqd", &g_dqd, &g_dqd_n) && find_section(".dqb", &g_dqb, &g_dqb_n)
-+        && threads_stacks(&sb, &ss);
-+    {   /* the build: a hash of the program's code (a snapshot only fits the program that took it) */
-+        uint8_t* t; size_t tn; uint64_t h = 1469598103934665603ull;
-+        if (find_section(".text", &t, &tn)) for (size_t i = 0; i < tn; i += 7) { h ^= t[i]; h *= 1099511628211ull; }
-+        h ^= g_dqd_n * 31 + g_dqb_n;
-+        g_build = h;
-+    }
-+    card_snapshot_keeps(); dispatch_snapshot_keeps(); main_snapshot_keeps(); input_snapshot_keeps();
-+    gpu3d_snapshot_keeps(); threads_snapshot_keeps(); io_snapshot_keeps(); cpu_bios_snapshot_keeps(); air_snapshot_keeps();
-+    snapshot_keep(&g_frame_limit, sizeof g_frame_limit);
-+    LOG_INFO("snapshot: %s (state %zu + %zu bytes)\n", g_ok ? "available" : "not available in this build/run", g_dqd_n, g_dqb_n);
-+}
-+
-+int snapshot_available(void) { init(); return g_ok; }
-+
-+void snapshot_request(const char* path) {
-+    init();
-+    if (!g_ok) return;
-+    snprintf(g_want_path, sizeof g_want_path, "%s", path);
-+    g_want = 1;
-+}
-+int snapshot_last(char* path, size_t n, long* when, uint64_t* frame) {
-+    if (path) snprintf(path, n, "%s", g_last_path);
-+    if (when) *when = g_last_time;
-+    if (frame) *frame = g_last_frame;
-+    return g_last_ok;
-+}
-+
-+/* ---------------------------------------------------------------- taking one */
-+typedef struct { char magic[8]; uint32_t version, nregions; uint64_t build, frame; int64_t time; uint64_t dqd_n, dqb_n; } Header;
-+typedef struct { uint64_t addr, len; } RegionHdr;
-+
-+static Coro g_worker; static Coro* g_back;
-+static uint8_t* g_worker_stack;
-+static int write_all(FILE* f, const void* p, size_t n) { return fwrite(p, 1, n, f) == n; }
-+
-+static int save_now(const char* path) {
-+    void* lo[MAX_REGIONS]; size_t len[MAX_REGIONS];
-+    int nr = threads_stack_regions(lo, len, MAX_REGIONS);
-+    if (nr < 0) return 0;
-+    char tmp[620]; snprintf(tmp, sizeof tmp, "%s.tmp", path);
-+    FILE* f = fopen(tmp, "wb");
-+    if (!f) return 0;
-+    Header h; memset(&h, 0, sizeof h);
-+    memcpy(h.magic, SNAP_MAGIC, 8); h.version = SNAP_VERSION; h.nregions = (uint32_t)nr;
-+    h.build = g_build; h.frame = g_frame; h.time = (int64_t)time(NULL); h.dqd_n = g_dqd_n; h.dqb_n = g_dqb_n;
-+    int ok = write_all(f, &h, sizeof h) && write_all(f, g_dqd, g_dqd_n) && write_all(f, g_dqb, g_dqb_n);
-+    for (int i = 0; ok && i < nr; i++) {
-+        RegionHdr r = { (uint64_t)(uintptr_t)lo[i], (uint64_t)len[i] };
-+        ok = write_all(f, &r, sizeof r) && write_all(f, lo[i], len[i]);
-+    }
-+    if (fclose(f) != 0) ok = 0;
-+    if (ok) {                                           /* the one before stays as <file>.prev */
-+        char prev[620]; snprintf(prev, sizeof prev, "%s.prev", path);
-+        MoveFileExA(path, prev, MOVEFILE_REPLACE_EXISTING);
-+        ok = MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING) != 0;
-+    }
-+    if (!ok) remove(tmp);
-+    return ok;
-+}
-+
-+static void worker_main(void) {
-+    for (;;) {
-+        int ok = save_now(g_want_path);
-+        snprintf(g_last_path, sizeof g_last_path, "%s", g_want_path);
-+        g_last_frame = g_frame; g_last_time = (long)time(NULL); g_last_ok = ok;
-+        LOG_INFO("snapshot: %s %s at frame %llu\n", ok ? "saved" : "could not save", g_want_path, (unsigned long long)g_frame);
-+        coro_switch(&g_worker, g_back);
-+    }
-+}
-+
-+void snapshot_point(void) {
-+    {   /* tests: DQIX_SNAPSHOT_AT=frame[,file] takes one at that frame (default test.snap) */
-+        static long long at = -2; static char p[600];
-+        if (at == -2) { const char* e = getenv("DQIX_SNAPSHOT_AT"); at = -1;
-+            if (e) { at = atoll(e); const char* c = strchr(e, ','); snprintf(p, sizeof p, "%s", c ? c + 1 : "test.snap"); } }
-+        if (at >= 0 && g_frame >= (uint64_t)at) { at = -1; snapshot_request(p); }
-+    }
-+    session_resume_point();                              /* playing together: every console of the session, same frame */
-+    if (!g_want || !g_ok || !threads_on_arm9_thread()) return;
-+    g_want = 0;
-+    char p[600]; snprintf(p, sizeof p, "%s", g_want_path);
-+    snapshot_take(p);
-+}
-+
-+/* take one now (on the game's ARM9 thread, at the frame's snapshot point); 1 = written. A load continues in here. */
-+int snapshot_take(const char* path) {
-+    init();
-+    if (!g_ok || !threads_on_arm9_thread()) return 0;
-+    if (!g_worker_stack) {
-+        g_worker_stack = VirtualAlloc(NULL, 1u << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-+        if (!g_worker_stack) return 0;
-+        coro_create_on(&g_worker, worker_main, g_worker_stack, 1u << 20);
-+    }
-+    snprintf(g_want_path, sizeof g_want_path, "%s", path);
-+    /* the game thread's registers go onto its own stack (and its sp into its Thread), the helper copies everything;
-+     * a load continues right here */
-+    g_back = threads_current_arm9_coro();
-+    coro_switch(g_back, &g_worker);
-+    return g_last_ok == 1;
-+}
-+
-+/* the frame a snapshot file was taken at, whichever program made it (1 = readable) */
-+int snapshot_frame_of(const char* path, uint64_t* frame) {
-+    FILE* f = fopen(path, "rb");
-+    if (!f) return 0;
-+    Header h; int ok = fread(&h, 1, sizeof h, f) == sizeof h && !memcmp(h.magic, SNAP_MAGIC, 8) && h.version == SNAP_VERSION;
-+    fclose(f);
-+    if (ok) *frame = h.frame;
-+    return ok;
-+}
-+
-+/* does this file hold a snapshot this program can load? (when it was taken, its frame) */
-+int snapshot_probe(const char* path, long* when, uint64_t* frame) {
-+    init();
-+    if (!g_ok) return 0;
-+    FILE* f = fopen(path, "rb");
-+    if (!f) return 0;
-+    Header h; int ok = fread(&h, 1, sizeof h, f) == sizeof h && !memcmp(h.magic, SNAP_MAGIC, 8) && h.version == SNAP_VERSION
-+                       && h.build == g_build && h.dqd_n == g_dqd_n && h.dqb_n == g_dqb_n && h.nregions <= MAX_REGIONS;
-+    if (ok) { _fseeki64(f, 0, SEEK_END); ok = (uint64_t)_ftelli64(f) > sizeof h + g_dqd_n + g_dqb_n; }
-+    fclose(f);
-+    if (ok) { if (when) *when = (long)h.time; if (frame) *frame = h.frame; }
-+    return ok;
-+}
-+
-+/* DQIX_SNAPSHOT_DEBUG: a crash prints where (and the return addresses on the stack), for addr2line */
-+static LONG WINAPI crash_print(EXCEPTION_POINTERS* e) {
-+    CONTEXT* c = e->ContextRecord;
-+    uint8_t* m = own_module(); uint8_t* t; size_t tn;
-+    fprintf(stderr, "snapshot debug: exception %08lx at rip %p (rsp %p) addr %p\n", e->ExceptionRecord->ExceptionCode,
-+            (void*)c->Rip, (void*)c->Rsp, e->ExceptionRecord->NumberParameters > 1 ? (void*)e->ExceptionRecord->ExceptionInformation[1] : NULL);
-+    if (find_section(".text", &t, &tn)) {
-+        uint64_t* s = (uint64_t*)c->Rsp; int shown = 0;
-+        for (int i = 0; i < 4096 && shown < 40; i++) {
-+            MEMORY_BASIC_INFORMATION mi;
-+            if (((uintptr_t)(s + i) & 0xFFF) == 0 && (!VirtualQuery(s + i, &mi, sizeof mi) || mi.State != MEM_COMMIT)) break;
-+            if (s[i] >= (uint64_t)(uintptr_t)t && s[i] < (uint64_t)(uintptr_t)(t + tn)) { fprintf(stderr, "  [%d] %p\n", i, (void*)s[i]); shown++; }
-+        }
-+    }
-+    (void)m;
-+    fflush(stderr);
-+    return EXCEPTION_CONTINUE_SEARCH;
-+}
-+
-+/* ---------------------------------------------------------------- loading one */
-+int snapshot_boot(void) {
-+    if (getenv("DQIX_SNAPSHOT_DEBUG")) AddVectoredExceptionHandler(1, crash_print);
-+    const char* path = getenv("DQIX_SNAPSHOT_LOAD");
-+    if (!path || !*path) return 0;
-+    init();
-+    if (!g_ok) { LOG_WARN("snapshot: can't load %s: snapshots aren't available in this run\n", path); return 0; }
-+    FILE* f = fopen(path, "rb");
-+    if (!f) { LOG_WARN("snapshot: %s not found\n", path); return 0; }
-+    Header h;
-+    if (fread(&h, 1, sizeof h, f) != sizeof h || memcmp(h.magic, SNAP_MAGIC, 8) || h.version != SNAP_VERSION
-+        || h.build != g_build || h.dqd_n != g_dqd_n || h.dqb_n != g_dqb_n || h.nregions > MAX_REGIONS) {
-+        LOG_WARN("snapshot: %s is from another version of the game (or damaged): starting normally\n", path);
-+        fclose(f); return 0;
-+    }
-+    /* read it all first: a broken file must not leave the game half loaded */
-+    uint8_t* d = malloc(g_dqd_n ? g_dqd_n : 1); uint8_t* b = malloc(g_dqb_n ? g_dqb_n : 1);
-+    RegionHdr* rh = calloc(h.nregions ? h.nregions : 1, sizeof *rh); uint8_t** rd = calloc(h.nregions ? h.nregions : 1, sizeof *rd);
-+    int ok = d && b && rh && rd && fread(d, 1, g_dqd_n, f) == g_dqd_n && fread(b, 1, g_dqb_n, f) == g_dqb_n;
-+    uint8_t* sb; size_t ss; threads_stacks(&sb, &ss);
-+    for (uint32_t i = 0; ok && i < h.nregions; i++) {
-+        ok = fread(&rh[i], 1, sizeof rh[i], f) == sizeof rh[i]
-+          && rh[i].addr >= (uint64_t)(uintptr_t)sb && rh[i].addr + rh[i].len <= (uint64_t)(uintptr_t)(sb + ss)
-+          && (rd[i] = malloc(rh[i].len ? rh[i].len : 1)) && fread(rd[i], 1, rh[i].len, f) == rh[i].len;
-+    }
-+    fclose(f);
-+    if (ok) {
-+        void backup_copy_before_snapshot(void);
-+        backup_copy_before_snapshot();                  /* (the save chip's contents come from the snapshot) */
-+        Keep saved[MAX_KEEP]; uint8_t* kb = NULL; size_t total = 0;
-+        for (int i = 0; i < g_nkeep; i++) total += g_keep[i].n;
-+        kb = malloc(total ? total : 1);
-+        ok = kb != NULL;
-+        if (ok) {
-+            size_t o = 0;
-+            for (int i = 0; i < g_nkeep; i++) { saved[i] = g_keep[i]; memcpy(kb + o, g_keep[i].p, g_keep[i].n); o += g_keep[i].n; }
-+            memcpy(g_dqd, d, g_dqd_n); memcpy(g_dqb, b, g_dqb_n);
-+            o = 0;
-+            for (int i = 0; i < g_nkeep; i++) { memcpy(saved[i].p, kb + o, saved[i].n); o += saved[i].n; }
-+            threads_commit_live_stacks();               /* (the restored thread table says which) */
-+            for (uint32_t i = 0; i < h.nregions; i++) {
-+                void* at = (void*)(uintptr_t)rh[i].addr;
-+                if (!VirtualAlloc(at, rh[i].len, MEM_COMMIT, PAGE_READWRITE)) rt_fatal("snapshot: no memory for a thread's stack\n");
-+                memcpy(at, rd[i], rh[i].len);
-+            }
-+            free(kb);
-+        }
-+    }
-+    for (uint32_t i = 0; i < h.nregions; i++) free(rd[i]);
-+    free(rd); free(rh); free(d); free(b);
-+    if (!ok) { LOG_WARN("snapshot: %s couldn't be read: starting normally\n", path); return 0; }
-+    threads_after_snapshot_load();
-+    SetEnvironmentVariableA("DQIX_SNAPSHOT_LOAD", NULL); _putenv_s("DQIX_SNAPSHOT_LOAD", "");   /* (a restart of the game doesn't load it again) */
-+    snprintf(g_last_path, sizeof g_last_path, "%s", path);
-+    g_last_frame = h.frame; g_last_time = (long)h.time; g_last_ok = 1;
-+    LOG_INFO("snapshot: loaded %s (frame %llu)\n", path, (unsigned long long)h.frame);
-+    return 1;
-+}
-+
-+#else   /* elsewhere: not yet */
-+void snapshot_keep(void* p, size_t n) { (void)p; (void)n; }
-+int snapshot_available(void) { return 0; }
-+void snapshot_request(const char* path) { (void)path; }
-+int snapshot_last(char* path, size_t n, long* when, uint64_t* frame) { (void)path; (void)n; (void)when; (void)frame; return -1; }
-+void snapshot_point(void) { session_resume_point(); }
-+int snapshot_take(const char* path) { (void)path; return 0; }
-+int snapshot_frame_of(const char* path, uint64_t* frame) { (void)path; (void)frame; return 0; }
-+int snapshot_boot(void) { return 0; }
-+int snapshot_probe(const char* path, long* when, uint64_t* frame) { (void)path; (void)when; (void)frame; return 0; }
-+#endif
-diff -ruN a/runtime/snapshot.h b/runtime/snapshot.h
---- a/runtime/snapshot.h	1970-01-01 01:00:00.000000000 +0100
-+++ b/runtime/snapshot.h	2026-12-01 23:49:27.770694500 +0100
-@@ -0,0 +1,15 @@
-+/* Live snapshots of the running game (snapshot.c). */
-+#pragma once
-+#include <stddef.h>
-+#include <stdint.h>
-+
-+int snapshot_available(void);                 /* this build and run can take and load them */
-+void snapshot_request(const char* path);      /* take one at the next frame, into that file */
-+/* the last one taken or loaded: 1 ok, 0 failed, -1 none yet */
-+int snapshot_last(char* path, size_t n, long* when, uint64_t* frame);
-+void snapshot_point(void);
-+int snapshot_take(const char* path);           /* on the game's thread at the snapshot point: take one now (1 = written) */
-+int snapshot_frame_of(const char* path, uint64_t* frame);   /* the frame a snapshot file holds (any build) */                    /* io.c, each frame: takes a requested one */
-+int snapshot_boot(void);                      /* threads.c: DQIX_SNAPSHOT_LOAD=file -> loaded (1), the game continues from it */
-+void snapshot_keep(void* p, size_t n);        /* this run's own, left as it is by a load */
-+int snapshot_probe(const char* path, long* when, uint64_t* frame);   /* a snapshot this program can load? */
 diff -ruN a/runtime/threads.c b/runtime/threads.c
 --- a/runtime/threads.c	2026-12-01 21:48:20.219393200 +0100
-+++ b/runtime/threads.c	2026-12-01 23:49:27.608331600 +0100
++++ b/runtime/threads.c	2026-12-02 01:47:23.410541300 +0100
 @@ -17,12 +17,17 @@
   * thread is running to the current ARM7 thread; arm7_yield() switches back.
   */

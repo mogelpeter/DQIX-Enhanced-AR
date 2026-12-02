@@ -201,6 +201,7 @@ loadSave();})();</script>";
 
         /* ---- Export while the game runs: the game takes the save (mod_editor_take in mod_menu.c) and starts again ---- */
         public string HandDir;                          /* mods\system\bin: where the game looks for the save */
+        public string ReadPath;                         /* --save: the page gets this save instead (the save inside an autosave); Export still makes the game's save */
         public Func<IntPtr> GameWindow;                 /* the game's window, or zero */
         byte[] served;                                  /* the save the page got: the game compares it with its own */
         static readonly object handLock = new object();
@@ -230,6 +231,24 @@ loadSave();})();</script>";
             return found;
         }
 
+        /* the multiplayer fix's autosaves (game\autosave.snap, .prev) are older than an exported save: loading one would bring the
+         * old save back, so they are put aside as .old and not offered at the next start (the running game does this itself) */
+        void RetireAutosaves()
+        {
+            string dir = Path.GetDirectoryName(savePath);
+            foreach (string n in new string[] { "autosave.snap", "autosave.snap.prev" })
+            {
+                try
+                {
+                    string p = Path.Combine(dir, n);
+                    if (!File.Exists(p)) continue;
+                    if (File.Exists(p + ".old")) File.Delete(p + ".old");
+                    File.Move(p, p + ".old");
+                }
+                catch (Exception) { }
+            }
+        }
+
         int HandOver(IntPtr win, byte[] body, out string said)
         {
             lock (handLock)
@@ -238,6 +257,8 @@ loadSave();})();</script>";
                 Directory.CreateDirectory(HandDir);
                 try { File.Delete(answer); } catch (Exception) { }
                 File.WriteAllBytes(loaded, served ?? new byte[0]);
+                string source = Path.Combine(HandDir, "editor-source.txt");     /* the save came from an autosave: the game doesn't ask "you saved since" */
+                try { if (ReadPath != null) File.WriteAllText(source, "autosave"); else File.Delete(source); } catch (Exception) { }
                 File.WriteAllBytes(ed + ".tmp", body);
                 if (File.Exists(ed)) File.Delete(ed);
                 File.Move(ed + ".tmp", ed);
@@ -446,9 +467,10 @@ button{white-space:normal}
                 if (path == "/__save" && c.Request.HttpMethod == "GET")
                 {
                     if (!Allowed(c)) { Say(c, 403, "No."); return; }
-                    if (!File.Exists(savePath)) { Say(c, 404, "No save."); return; }
+                    string readFrom = ReadPath ?? savePath;
+                    if (!File.Exists(readFrom)) { Say(c, 404, "No save."); return; }
                     byte[] sav;
-                    using (FileStream fs = new FileStream(savePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using (FileStream fs = new FileStream(readFrom, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     using (MemoryStream m = new MemoryStream()) { fs.CopyTo(m); sav = m.ToArray(); }
                     served = sav;
                     Reply(c, 200, "application/octet-stream", sav);
@@ -482,6 +504,7 @@ button{white-space:normal}
                     File.WriteAllBytes(tmp, body);
                     if (File.Exists(savePath)) File.Delete(savePath);
                     File.Move(tmp, savePath);
+                    RetireAutosaves();
                     Say(c, 200, "ok");
                     return;
                 }
@@ -615,6 +638,8 @@ button{white-space:normal}
                 delegate { return Process.GetProcessesByName("dqix").Length > 0; });
             host.LangDir = Path.Combine(mods, "system", "lang");
             host.HandDir = Path.Combine(mods, "system", "bin");
+            int sa = Array.IndexOf(args, "--save");                   /* --save <file>: open that save (the multiplayer fix: the save inside an autosave) */
+            if (sa >= 0 && sa + 1 < args.Length && File.Exists(args[sa + 1].Trim('"'))) host.ReadPath = args[sa + 1].Trim('"');
             host.GameWindow = EditorHost.FindGameWindow;
             host.LangOf = delegate { return langNow; };
             host.SetLang = delegate (string l) { langNow = l; try { File.WriteAllText(langFile, l); } catch (Exception) { } };

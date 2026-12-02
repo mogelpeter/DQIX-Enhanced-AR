@@ -2,6 +2,14 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-02 (93)  The multiplayer fix can't break a build any more; it updates by itself; save editor and autosaves
+
+- Bug report from a player: after the game's own update the build stopped with `runtime/coro_win64.c: 'Coro' has no member named 'sp'`. The update had replaced `coro.h` and left the fix's own `coro_win64.c` / `snapshot.c` lying around. Those files now compile to nothing unless the fix's own `coro.h` (it defines `DQIX_CORO_OWN`) and `nds.h` (`DQIX_MPFIX`) are there. They also moved out of the patch into `multiplayer-fix/files/runtime/`, which is copied in whenever a file differs; the patch only holds changes to the game author's files and is applied file by file.
+- The cheats' `Apply.bat` runs `multiplayer-fix/optimize-multiplayer.ps1 -NoBuild -Quiet` after the mods are put in (output in `mods/system/bin/multiplayer-fix.log`) and rebuilds when it changed something (exit code 10), so an update of the game gets the fix again by itself. The cheats' release carries the newest fix (the installer copies `multiplayer-fix` including `files/`), so *Check for update* updates the fix too.
+- The save mark shows only while an autosave is being written (no resting icon, no flash for a church save).
+- Save editor: **Cheats > Autosave > Save editor: the save in the newest autosave** (`dqix-editor.exe --save <file>`; `editor-source.txt` tells the game that the save is meant to differ from its own). An export or Import sets the autosaves aside as `*.old`.
+- Checked: the save extracted from an autosave equals the game's save file at that moment, byte for byte; the orphaned files compile with the old `coro.h`; the fix applies twice with exit codes 10, then 0; `test_session.py`; the three autosave flashes of a run, with nothing on screen in between.
+
 ## 2026-12-02 (92)  The cheats' installer keeps the multiplayer fix
 
 - Bug: installing or updating the cheats after the multiplayer fix broke the build (`undefined reference to card_snapshot_keeps`). `Apply.bat` writes the game files it changes (card.c, input.c, frontend_sdl.c, menu_win32.c) anew from its kept copies in `mods/system/bin/pristine`, which didn't have the fix.

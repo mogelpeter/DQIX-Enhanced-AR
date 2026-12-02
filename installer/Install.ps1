@@ -373,8 +373,8 @@ function Install-Files([string]$Target) {
     # "Optimize multiplayer.bat" finds the game (multiplayer-fix\README.md)
     $mpSrc = Join-Path $script:Here 'multiplayer-fix'
     if (Test-Path -LiteralPath $mpSrc -PathType Container) {
-        foreach ($f in @(Get-ChildItem -LiteralPath $mpSrc -File)) {
-            $rel = 'multiplayer-fix\' + $f.Name
+        foreach ($f in @(Get-ChildItem -LiteralPath $mpSrc -File -Recurse)) {     # (also files\runtime\*: the fix's own new files)
+            $rel = 'multiplayer-fix\' + $f.FullName.Substring($mpSrc.Length).TrimStart('\', '/')
             $dst = Join-Path $Target $rel
             [void]$new.Add($rel)
             if (Test-SameFile $f.FullName $dst) { $same++; continue }
@@ -425,7 +425,7 @@ function Install-Files([string]$Target) {
 
     # files from a downloaded ZIP carry a "from the internet" mark that makes Windows ask questions; take it off the copies
     try { Get-ChildItem -LiteralPath $dstRoot -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch { }
-    try { $mpDst = Join-Path $Target 'multiplayer-fix'; if (Test-Path -LiteralPath $mpDst) { Get-ChildItem -LiteralPath $mpDst -File | Unblock-File -ErrorAction SilentlyContinue } } catch { }
+    try { $mpDst = Join-Path $Target 'multiplayer-fix'; if (Test-Path -LiteralPath $mpDst) { Get-ChildItem -LiteralPath $mpDst -File -Recurse | Unblock-File -ErrorAction SilentlyContinue } } catch { }
 
     Say ("  {0} files put in, {1} were already up to date, {2} removed (not in this download any more), {3} of yours left as they are." -f $copied, $same, $removed, $kept) 'Gray'
 }

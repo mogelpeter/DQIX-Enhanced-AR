@@ -3,7 +3,7 @@
 A patch for the game itself (DQIX Enhanced **v36.3**, Windows), separate from the cheats. It adds:
 
 - **Reconnect** - when a session breaks (a friend's game closed, the connection dropped) the game offers to start the session again with the same code or address. Both players press Reconnect.
-- **Cheats > Autosave** (a checkmark, off until you tick it) - a live snapshot of the *running* game, like an emulator's savestate: where you are, your party, the battle, the story. Taken a few seconds after each battle, cutscene and new place, after a save at a church and at least every 5 minutes. A small floppy disk in the window's top right corner flashes when one is written. At start the game asks whether to continue from the newest one. Your save file is copied to `backups\` before a snapshot is loaded.
+- **Cheats > Autosave** (a checkmark, off until you tick it) - a live snapshot of the *running* game, like an emulator's savestate: where you are, your party, the battle, the story. Taken a few seconds after each battle, cutscene and new place, after a save at a church and at least every 5 minutes, alone or together. A small floppy disk in the window's top right corner shows only while one is being written. **Cheats > Autosave > Save editor: the save in the newest autosave** opens the save the autosave holds in the save editor (Export makes it your save; older autosaves are then put aside). At start the game asks whether to continue from the newest one. Your save file is copied to `backups\` before a snapshot is loaded.
 - **Resume points while playing together** - when the host has Autosave on, every PC snapshots every console at the same moment once a minute. After a Reconnect both games continue from the newest point both PCs have, so at most about a minute is lost instead of everything since the last church.
 - The "STUCK 6933 s" lines in `session\front.log` were wrong (a counter read twice from two threads); fixed.
 - Hides the game's built-in USA "Cheats" tab; the cheats of this project stay in their own Cheats tab (Autosave is at its bottom).
@@ -14,6 +14,8 @@ A patch for the game itself (DQIX Enhanced **v36.3**, Windows), separate from th
 1. Install (or update) the cheats with `Install.bat` from the release zip: it puts this folder (`multiplayer-fix`) **into your DQIX Enhanced folder** by itself. (Without the installer: put the folder there yourself, next to `BUILD.bat`.)
 2. Close the game.
 3. In your DQIX Enhanced folder open `multiplayer-fix` and double-click **`Optimize multiplayer.bat`**. It patches the game's source and rebuilds it (a few minutes).
+
+**It stays up to date by itself:** the fix is part of the cheats' release. *Cheats > Check for update...* (or `Install.bat` of a newer zip) brings the newest fix and applies it; and after an update of the game itself (Help > Check for updates) the cheats' `Apply.bat` puts the fix in again before it builds (its output is in `mods\system\bin\multiplayer-fix.log`). The fix is built so that leftovers of an older version can never break a build: if the game's author replaces the files it hooks into, its own files simply do nothing until it is applied again.
 
 Once it is in, installing or updating the cheats keeps it: the installer runs it again before it builds, and the fix also patches the copies the cheats' `Apply.bat` makes the game's files from.
 

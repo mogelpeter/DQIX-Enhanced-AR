@@ -171,7 +171,13 @@ ACT_PATCHED = ACT_BEGIN + r"""
         }
         if (backup_check_image(ed, en) == 0) { mod_editor_result("bad"); break; }
         const uint8_t* cur = backup_image(&cn);
-        if (bn != cn || memcmp(base, cur, cn)) {   /* the game saved after the editor read the save */
+        int from_autosave = 0;
+        {   /* the editor opened the save inside an autosave (multiplayer fix: Cheats > Save editor: the save in the newest autosave;
+             * dqix-editor.exe --save leaves editor-source.txt): it is meant to differ from the game's save */
+            const char* root = update_project_dir(); char mk[1100];
+            if (root) { snprintf(mk, sizeof mk, "%s\\mods\\system\\bin\\editor-source.txt", root); FILE* f = fopen(mk, "rb"); if (f) { fclose(f); from_autosave = 1; remove(mk); } }
+        }
+        if (!from_autosave && (bn != cn || memcmp(base, cur, cn))) {   /* the game saved after the editor read the save */
             if (!ask_yes("Save editor", "You saved in the game after the editor opened your save.\n\nUse the editor's save anyway? "
                          "What you saved since then is lost (your current save is kept as a copy in the save-backups folder, next to the game).", "Use the editor's save")) {
                 mod_editor_result("cancel");
@@ -183,6 +189,11 @@ ACT_PATCHED = ACT_BEGIN + r"""
         if (!kept[0]) { mod_editor_result("nobackup"); break; }
         mod_editor_result("ok");
         backup_replace(ed, en);
+        {   /* the autosaves (multiplayer fix) are older than this save: loading one would bring the old save back, so they are
+             * put aside as <file>.old and not offered at the next start */
+            static const char* const as[2] = { "autosave.snap", "autosave.snap.prev" };
+            for (int i = 0; i < 2; i++) { char o[64]; snprintf(o, sizeof o, "%s.old", as[i]); FILE* f = fopen(as[i], "rb"); if (f) { fclose(f); remove(o); rename(as[i], o); } }
+        }
         restart_with(NULL);
         break;
     }
