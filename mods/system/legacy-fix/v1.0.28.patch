@@ -1,0 +1,1361 @@
+diff -ruN a/build.mk b/build.mk
+--- a/build.mk	2026-12-01 23:07:08.204336800 +0100
++++ b/build.mk	2026-12-02 01:47:23.691399400 +0100
+@@ -71,15 +71,32 @@
+ # RES: optional extra objects for the program only, e.g. the Windows icon
+ # resource the build makes from the ROM (tools/rom_icon.py)
+ RES ?=
+-$(OUT): $(GENOBJ) $(GEN7OBJ) $(RTOBJ) $(MACOBJ) $(SLIRPOBJ) $(OBJ)/rt/exe_main.o $(RES)
+-	$(CC) -o $@ $^ $(SDL_LIBS) -lm $(NET_LIBS) $(SYS_LIBS) $(LDFLAGS)
++# Snapshots (snapshot.c, Windows): the emulated DS's state - these files' variables - goes into
++# sections of its own (.dqd/.dqb) so a snapshot can copy it whole, and the program always loads at
++# the same address (the state holds pointers into it). The window's own files stay outside.
++SNAP_CORE = gpu3d mem gpu2d card dispatch io7 sound cpu_bios mem7 livepatch wifi io ipc threads main lowexp interp             forcebtl vanish firststrike noflee challenges ipc_arm7 input air
++ifeq ($(OS),Windows_NT)
++OBJCOPY ?= objcopy
++SNAPOBJ = $(patsubst %,$(OBJ)/snap/%.o,$(SNAP_CORE))
++EXE_RTOBJ = $(filter-out $(patsubst %,$(OBJ)/rt/%.o,$(SNAP_CORE)),$(RTOBJ)) $(SNAPOBJ)
++SNAP_LDFLAGS = -Wl,--disable-dynamicbase,--disable-high-entropy-va
++$(OBJ)/snap/%.o: $(OBJ)/rt/%.o
++	@mkdir -p $(dir $@)
++	$(OBJCOPY) --rename-section .data=.dqd --rename-section .bss=.dqb $< $@
++else
++EXE_RTOBJ = $(RTOBJ)
++SNAP_LDFLAGS =
++endif
++$(OUT): $(GENOBJ) $(GEN7OBJ) $(EXE_RTOBJ) $(MACOBJ) $(SLIRPOBJ) $(OBJ)/rt/exe_main.o $(RES)
++	$(CC) -o $@ $^ $(SDL_LIBS) -lm $(NET_LIBS) $(SYS_LIBS) $(LDFLAGS) $(SNAP_LDFLAGS)
+ 
+ # The game as a library (CORE=dqixcore.dll / dqixcore.so): in a session the
+ # other players' DSes run from copies of it on one thread (hosting.c). Same
+ # objects, without the window; on Linux everything needs PIC=-fPIC.
+ CORE_RTOBJ = $(patsubst runtime/%.c,$(OBJ)/rt/%.o,$(filter-out runtime/frontend_%.c runtime/gl_render.c runtime/menu_win32.c runtime/menu_items.c runtime/menu_ingame.c runtime/chat.c runtime/controls.c runtime/discord.c,$(RT)) runtime/frontend_none.c)
+ ifeq ($(OS),Windows_NT)
+-CORE_LDFLAGS ?= -static-libgcc
++CORE_LDFLAGS ?= -static-libgcc -Wl,--disable-dynamicbase,--disable-high-entropy-va
++CORE_RTOBJ := $(filter-out $(patsubst %,$(OBJ)/rt/%.o,$(SNAP_CORE)),$(CORE_RTOBJ)) $(SNAPOBJ)
+ else ifeq ($(shell uname -s),Darwin)
+ # macOS binds a library's own symbols to itself already (two-level namespace)
+ CORE_LDFLAGS ?= -lpthread
+diff -ruN a/runtime/air.c b/runtime/air.c
+--- a/runtime/air.c	2026-12-01 21:48:20.230911800 +0100
++++ b/runtime/air.c	2026-12-02 01:47:23.095831900 +0100
+@@ -46,6 +46,8 @@
+     AirInput in[AIR_MAX];
+     volatile uint64_t hash_frame[AIR_MAX][HASHN];  /* frame + 1 (0 = empty) */
+     volatile uint64_t hash[AIR_MAX][HASHN];
++    /* resume points (session.c): every console of this PC stops at the same frame, snapshots itself, then goes on */
++    volatile uint64_t snap_arrived[AIR_MAX], snap_done[AIR_MAX], snap_release;
+ } AirShared;
+ 
+ #define AIR_MAGIC 0x52494151u                    /* "QAIR" */
+@@ -378,3 +380,52 @@
+         if (ld(&g_air->hash_frame[k][i]) == frame + 1) { *h = g_air->hash[k][i]; return 1; }
+     return 0;
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded (the shared memory is this run's) */
++void snapshot_keep(void* p, size_t n);
++void air_snapshot_keeps(void) { snapshot_keep(&g_air, sizeof g_air); }
++
++/* ---------------------------------------------------------------- resume points (session.c)
++ * At a resume frame every console of this PC waits until all have reached it (they all sit at that frame's
++ * vblank then, so the shared memory holds nothing in between), takes its own snapshot, says so; this PC's
++ * own console then saves the shared memory too and lets them all go on. wait() is how this console waits
++ * (a hidden one lets the others run, the window's sleeps). */
++static int all_at(volatile uint64_t* a, uint64_t f) {
++    for (int k = 0; k < g_n; k++) if (!g_air->con[k].gone && ld(&a[k]) != f) return 0;
++    return 1;
++}
++/* wait() returns 0 when it has waited too long: then this console goes on without the others (no freeze) */
++int air_snap_arrive(uint64_t f, int (*wait)(void)) {
++    if (!g_air) return 0;
++    st(&g_air->snap_arrived[g_me], f);
++    while (!all_at(g_air->snap_arrived, f)) if (!wait()) return 0;
++    return 1;
++}
++int air_snap_done(uint64_t f, int lead, int (*wait)(void)) {
++    if (!g_air) return 0;
++    st(&g_air->snap_done[g_me], f);
++    if (lead) { while (!all_at(g_air->snap_done, f)) if (!wait()) return 0; }
++    else while (ld(&g_air->snap_release) != f) if (!wait()) return 0;
++    return 1;
++}
++void air_snap_release(uint64_t f) { if (g_air) st(&g_air->snap_release, f); }
++const void* air_shared(size_t* n) { *n = sizeof(AirShared); return (const void*)g_air; }
++/* a resume: the shared memory as it was at frame f, then every player's buttons from f on reset alike on every PC
++ * (neutral for the first `delay` frames, like a session's start), no old fingerprints */
++int air_resume(const void* img, size_t n, uint64_t f, int delay) {
++    if (!g_air || n != sizeof(AirShared)) return 0;
++    const AirShared* a = (const AirShared*)img;
++    uint32_t magic = g_air->magic, count = g_air->count;
++    AirConsole con[AIR_MAX]; memcpy(con, (const void*)g_air->con, sizeof con);
++    memcpy((void*)g_air, a, sizeof(AirShared));
++    g_air->magic = magic; g_air->count = count;
++    for (int k = 0; k < AIR_MAX; k++) { g_air->con[k].attached = con[k].attached; g_air->snap_arrived[k] = g_air->snap_done[k] = 0; }
++    g_air->snap_release = 0;
++    for (int k = 0; k < g_n; k++) {
++        st(&g_air->in[k].count, f);
++        for (int d = 0; d < delay; d++) { g_air->in[k].v[(f + (uint64_t)d) % INRING] = 0; }
++        st(&g_air->in[k].count, f + (uint64_t)delay);
++        for (int i = 0; i < HASHN; i++) { g_air->hash_frame[k][i] = 0; g_air->hash[k][i] = 0; }
++    }
++    return 1;
++}
+diff -ruN a/runtime/card.c b/runtime/card.c
+--- a/runtime/card.c	2026-12-01 21:48:20.220475200 +0100
++++ b/runtime/card.c	2026-12-02 01:47:23.104077700 +0100
+@@ -3,6 +3,14 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <time.h>
++#ifdef _WIN32
++#include <direct.h>
++#define AUTOSAVE_MKDIR(p) _mkdir(p)
++#else
++#include <sys/stat.h>
++#define AUTOSAVE_MKDIR(p) mkdir(p, 0755)
++#endif
+ #include "nds.h"
+ 
+ /* ---------------------------------------------------------------- ROM */
+@@ -206,6 +214,8 @@
+ 
+ const uint8_t* backup_image(uint32_t* size) { *size = g_backup_size; return g_backup; }
+ 
++static time_t g_backup_written;
++long backup_last_write(void) { return (long)g_backup_written; }
+ void backup_flush(void) {
+     if (!g_backup_dirty || !g_backup_path[0]) return;
+     FILE* f = fopen(g_backup_path, "wb");
+@@ -213,6 +223,7 @@
+     fwrite(g_backup, 1, g_backup_size, f);
+     fclose(f);
+     g_backup_dirty = 0;
++    g_backup_written = time(NULL);
+ }
+ 
+ /* ---------------------------------------------------------------- downloadable content
+@@ -359,3 +370,23 @@
+     }
+     if (off <= 0x1A7 && end > 0x1A7 && (g_io[0x1A7] & 0x80)) rom_start(k, IO32(0x1A4));
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void card_snapshot_keeps(void) {     /* the save chip's contents come with the snapshot (game and save stay one); its file and this run's copies stay */
++    snapshot_keep(g_backup_path, sizeof g_backup_path);
++    snapshot_keep(&g_backup_at_boot, sizeof g_backup_at_boot); snapshot_keep(&g_backup_existed, sizeof g_backup_existed);
++    snapshot_keep(&g_backup_written, sizeof g_backup_written);
++    snapshot_keep(&g_sfiles, sizeof g_sfiles); snapshot_keep(&g_nsfiles, sizeof g_nsfiles);
++}
++
++/* before a snapshot is loaded: the save file as it is now, kept in backups/before-snapshot-<date>.sav */
++void backup_copy_before_snapshot(void) {
++    FILE* f = g_backup_path[0] ? fopen(g_backup_path, "rb") : NULL;
++    if (!f) return;
++    static uint8_t buf[BACKUP_MAX]; size_t n = fread(buf, 1, sizeof buf, f); fclose(f);
++    time_t now = time(NULL); struct tm* t = localtime(&now);
++    char p[96]; snprintf(p, sizeof p, "backups/before-snapshot-%04d%02d%02d-%02d%02d%02d.sav", t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min, t->tm_sec);
++    AUTOSAVE_MKDIR("backups");
++    FILE* o = fopen(p, "wb"); if (o) { fwrite(buf, 1, n, o); fclose(o); }
++}
+diff -ruN a/runtime/chat.c b/runtime/chat.c
+--- a/runtime/chat.c	2026-12-01 21:48:20.245990600 +0100
++++ b/runtime/chat.c	2026-12-02 02:07:36.367711300 +0100
+@@ -5,10 +5,12 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <math.h>
++#include "snapshot.h"
+ #include "chat.h"
+ #include "session.h"
+ #include "text.h"
+ #include "menu_ingame.h"
++#include "nds.h"
+ 
+ static const char* const QUICK[] = {
+     "Ready!", "Wait for me!", "Let's go!", "On my way!", "Over here!", "Thanks!",
+@@ -326,3 +328,81 @@
+     return g_out;
+ }
+ void chat_layer_size(int* w, int* h) { *w = LW; *h = LH; }
++
++/* ---------------------------------------------------------------- the autosave mark
++ * With Cheats > Autosave on (frontend_sdl.c): a live snapshot of the whole game (snapshot.c, into autosave.snap) a few
++ * seconds after each battle (the game leaves a battle map, B...), each cutscene (a movie stops), each new area or story
++ * scene (another map, e.g. D04M02 -> D04M02E1), each save at a church, and at the latest every 5 minutes; never more than
++ * one per 20 seconds. A small floppy disk in the window's top right corner flashes green for a few seconds when one
++ * has been written (and when the game writes its own save). Otherwise it rests dim. No text. */
++#include <time.h>
++#define AUTOSAVE_EVERY 300                                       /* seconds (DQIX_AUTOSAVE_SECS: tests) */
++#define AUTOSAVE_SETTLE 180                                      /* frames after the event (3 s): the game has settled */
++#define AUTOSAVE_GAP 20                                          /* seconds at least between two */
++extern char g_scene_map[32], g_scene_movie[32];                  /* card.c: what the game loads */
++extern uint64_t g_scene_movie_frame, g_frame;
++/* an event worth an autosave this frame? (battle over, cutscene over, another place) */
++static int autosave_event(void) {
++    static char map[32]; static int movie_on;
++    int ev = 0;
++    if (strcmp(map, g_scene_map)) {
++        if (map[0]) ev = 1;                                      /* left a battle (B...) or went somewhere else */
++        snprintf(map, sizeof map, "%s", g_scene_map);
++        if (map[0] == 'B') ev = 0;                               /* (going into a battle: wait for its end) */
++    }
++    int on = g_scene_movie[0] && g_frame - g_scene_movie_frame < 90;
++    if (movie_on && !on) ev = 1;                                 /* a cutscene ended */
++    movie_on = on;
++    return ev;
++}
++int autosave_enabled(void), autosave_enabled_any(void);          /* frontend_sdl.c */
++static uint8_t* g_mk; static int g_mk_cap, g_mk_w, g_mk_h, g_mk_phase = -1, g_mk_win_h;
++static void mk_fill(uint32_t* rgb, uint8_t* a, int W, int H, int x, int y, int w, int h, uint32_t c, int al) {
++    for (int j = y < 0 ? 0 : y; j < y + h && j < H; j++)
++        for (int i = x < 0 ? 0 : x; i < x + w && i < W; i++) { rgb[j * W + i] = c; a[j * W + i] = (uint8_t)al; }
++}
++const uint8_t* savemark_draw(int ww, int wh, int* rect) {
++    static long next_auto, last_seen, last_snap, flash_until_ms, last_taken; static uint64_t due;
++    rect[0] = rect[1] = rect[2] = rect[3] = 0;
++    if (session_hidden() || !autosave_enabled_any()) { g_mk_phase = -1; next_auto = 0; return NULL; }
++    int solo = autosave_enabled();                               /* together: the session's resume points are the autosave (session.c) */
++    static long every; if (!every) { const char* e = getenv("DQIX_AUTOSAVE_SECS"); every = e && atol(e) > 0 ? atol(e) : AUTOSAVE_EVERY; }
++    long now = (long)time(NULL);
++    long ms = (long)(clock() * 1000.0 / CLOCKS_PER_SEC);
++    if (!next_auto) { next_auto = now + every; last_seen = backup_last_write(); snapshot_last(NULL, 0, &last_snap, NULL); }
++    if (autosave_event() && !due && solo) due = g_frame + AUTOSAVE_SETTLE;
++    if (backup_last_write() != last_seen && !due && solo) due = g_frame + 30;          /* (a church: right after the save) */
++    if (solo && (now >= next_auto || (due && g_frame >= due)) && now - last_taken >= AUTOSAVE_GAP) {
++        snapshot_request("autosave.snap"); next_auto = now + every; last_taken = now; due = 0;
++    }
++    {   long when = 0; int ok = snapshot_last(NULL, 0, &when, NULL);          /* written (the next frame takes it) */
++        if (ok == 1 && when != last_snap) { last_snap = when; flash_until_ms = ms + 3500; } }
++    last_seen = backup_last_write();                              /* (a church save doesn't show the mark: only an autosave does) */
++    int flashing = ms < flash_until_ms;
++    int phase = flashing ? 1 + (int)((ms / 350) & 1) : 0;         /* 0 resting, 1 and 2: the two beats of the flash */
++    if (!flashing) { g_mk_phase = 0; return NULL; }                   /* the mark is only on screen while an autosave is being written */
++    float px = wh * 0.022f; if (px < 13) px = 13; if (px > 26) px = 26;
++    int pad = (int)(px * 0.45f), ic = (int)(px * 1.3f), w = ic + 2 * pad, h = ic + 2 * pad, m = (int)(px * 0.7f);
++    rect[0] = ww - m - w; rect[1] = m; rect[2] = w; rect[3] = h;
++    if (phase == g_mk_phase && wh == g_mk_win_h) return NULL;       /* unchanged */
++    g_mk_phase = phase; g_mk_win_h = wh;
++    if ((size_t)w * h > (size_t)g_mk_cap) { free(g_mk); g_mk_cap = w * h; g_mk = malloc((size_t)g_mk_cap * 4); if (!g_mk) { g_mk_cap = 0; rect[2] = 0; return NULL; } }
++    g_mk_w = w; g_mk_h = h;
++    uint32_t* rgb = malloc((size_t)w * h * 4); uint8_t* a = malloc((size_t)w * h);
++    if (!rgb || !a) { free(rgb); free(a); rect[2] = 0; return NULL; }
++    uint32_t col = phase == 1 ? 0x7FF59A : phase == 2 ? 0x3FA85E : 0x8892AA;
++    int al = phase == 0 ? 150 : 235;
++    mk_fill(rgb, a, w, h, 0, 0, w, h, 0x0E1428, phase == 0 ? 120 : 200);
++    {   /* the floppy disk: body, the shutter at the top, the label at the bottom */
++        int x = pad, y = pad, u = ic / 8 > 0 ? ic / 8 : 1;
++        mk_fill(rgb, a, w, h, x, y, ic, ic, col, al);
++        mk_fill(rgb, a, w, h, x + 2 * u, y, 4 * u, 3 * u, 0x0E1428, 255);
++        mk_fill(rgb, a, w, h, x + 5 * u, y + u / 2, u, 2 * u, col, al);
++        mk_fill(rgb, a, w, h, x + u, y + 5 * u, 6 * u, 3 * u, 0x0E1428, 255);
++        mk_fill(rgb, a, w, h, x + 2 * u, y + 6 * u, 4 * u, u > 1 ? u / 2 + 1 : 1, col, al);
++    }
++    for (int i = 0; i < w * h; i++) { uint32_t c = rgb[i]; g_mk[i * 4] = (uint8_t)(c >> 16); g_mk[i * 4 + 1] = (uint8_t)(c >> 8); g_mk[i * 4 + 2] = (uint8_t)c; g_mk[i * 4 + 3] = a[i]; }
++    free(rgb); free(a);
++    return g_mk;
++}
++void savemark_layer_size(int* w, int* h) { *w = g_mk_w; *h = g_mk_h; }
+diff -ruN a/runtime/chat.h b/runtime/chat.h
+--- a/runtime/chat.h	2026-12-01 21:48:20.264236400 +0100
++++ b/runtime/chat.h	2026-12-02 01:47:23.485092200 +0100
+@@ -18,3 +18,5 @@
+  * gets where it goes (x, y, w, h in window pixels; w 0: not shown). */
+ const uint8_t* chat_draw(int ww, int wh, int* rect);
+ void chat_layer_size(int* w, int* h);
++const uint8_t* savemark_draw(int ww, int wh, int* rect);   /* the autosave mark (top right, always): like chat_draw */
++void savemark_layer_size(int* w, int* h);
+diff -ruN a/runtime/coro.h b/runtime/coro.h
+--- a/runtime/coro.h	2026-12-01 21:48:20.255901800 +0100
++++ b/runtime/coro.h	2026-12-02 01:47:23.490730800 +0100
+@@ -1,25 +1,32 @@
+ /* Minimal coroutines: one native stack per game thread.
+- * Windows uses Fibers; everything else uses ucontext. */
++ *
++ * Windows (x64): our own context switch (coro_win64.c) on stacks the caller
++ * provides, so every game thread's stack can sit at a fixed address and a
++ * snapshot (snapshot.c) can copy it and put it back in another run of the
++ * game. The switch also swaps the thread's stack bounds in the TIB, like
++ * Windows fibers do. Everything else uses ucontext. */
+ #pragma once
+ #include <stdlib.h>
++#include <stdint.h>
++#define DQIX_CORO_OWN 1      /* this is the multiplayer fix's coro.h (coro_win64.c, snapshot.c build to nothing without it) */
+ 
+ #ifdef _WIN32
+-#include <windows.h>
+-typedef struct { LPVOID fiber; } Coro;
+-static inline void coro_init_main(Coro* c) { c->fiber = ConvertThreadToFiber(NULL); if (!c->fiber) c->fiber = GetCurrentFiber(); }
+-static inline void coro_create(Coro* c, void (*fn)(void), size_t stack) {
+-    c->fiber = CreateFiber(stack, (LPFIBER_START_ROUTINE)(void*)fn, NULL);
+-}
+-static inline void coro_switch(Coro* from, Coro* to) { (void)from; SwitchToFiber(to->fiber); }
++typedef struct { void* sp; } Coro;            /* saved stack pointer while switched out */
++void dq_coro_prepare(Coro* c, void (*fn)(void), void* stack_lo, size_t size);
++void dq_coro_swap(void** save_sp, void* load_sp);
++static inline void coro_init_main(Coro* c) { c->sp = NULL; }
++/* stack_lo/size: the stack's memory (the caller owns it) */
++static inline void coro_create_on(Coro* c, void (*fn)(void), void* stack_lo, size_t size) { dq_coro_prepare(c, fn, stack_lo, size); }
++static inline void coro_switch(Coro* from, Coro* to) { dq_coro_swap(&from->sp, to->sp); }
+ #else
+ #include <ucontext.h>
+ typedef struct { ucontext_t ctx; void* stack; } Coro;
+ static inline void coro_init_main(Coro* c) { c->stack = NULL; }
+-static inline void coro_create(Coro* c, void (*fn)(void), size_t stack) {
++static inline void coro_create_on(Coro* c, void (*fn)(void), void* stack_lo, size_t size) {
+     getcontext(&c->ctx);
+-    c->stack = malloc(stack);
+-    c->ctx.uc_stack.ss_sp = c->stack;
+-    c->ctx.uc_stack.ss_size = stack;
++    c->stack = stack_lo;
++    c->ctx.uc_stack.ss_sp = stack_lo;
++    c->ctx.uc_stack.ss_size = size;
+     c->ctx.uc_link = NULL;
+     makecontext(&c->ctx, fn, 0);
+ }
+diff -ruN a/runtime/cpu_bios.c b/runtime/cpu_bios.c
+--- a/runtime/cpu_bios.c	2026-12-01 21:48:20.239752800 +0100
++++ b/runtime/cpu_bios.c	2026-12-02 01:47:23.136595300 +0100
+@@ -396,3 +396,7 @@
+     report_write(reason);
+     rt_exit(1);
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void cpu_bios_snapshot_keeps(void) { snapshot_keep(&g_log_level, sizeof g_log_level); }
+diff -ruN a/runtime/dispatch.c b/runtime/dispatch.c
+--- a/runtime/dispatch.c	2026-12-01 21:48:20.242867600 +0100
++++ b/runtime/dispatch.c	2026-12-02 01:47:23.146445600 +0100
+@@ -313,3 +313,10 @@
+ void dispatch7_call(Cpu* c, uint32_t target, uint32_t from) { dispatch_any(&g_c7, c, target, from); }
+ void interp_stub(Cpu* c, uint32_t addr) { interp_call(core_of(c), addr); }
+ 
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void dispatch_snapshot_keeps(void) {  /* tables and overlay images: this run's heap (the same content) */
++    snapshot_keep(&g_t9.next, sizeof g_t9.next); snapshot_keep(&g_t7.next, sizeof g_t7.next);
++    for (int i = 0; i < 64; i++) snapshot_keep(&g_ovl[i].img, sizeof g_ovl[i].img);
++}
+diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
+--- a/runtime/frontend_sdl.c	2026-12-01 21:48:20.238687800 +0100
++++ b/runtime/frontend_sdl.c	2026-12-02 01:47:23.167525900 +0100
+@@ -33,6 +33,7 @@
+ #endif
+ #include "nds.h"
+ #include "relay.h"
++#include "snapshot.h"
+ #include "chat.h"
+ #include "frontend.h"
+ #include "gl_render.h"
+@@ -637,6 +638,13 @@
+ static char g_player_name[32] = "";              /* sessions: what friends see */
+ static int g_session_port = SESSION_PORT;
+ static int g_update_auto = 1;                    /* look for a new stable version at start */
++static int g_autosave;                          /* Cheats > Autosave: a snapshot every 5 minutes (snapshot.c, chat.c's mark) */
++static void autosave_offer(void);
++int autosave_enabled_any(void);
++static void env_set(const char* k, const char* v);
++static void autosave_toggle(void);
++static void autosave_edit(void);
++static void autosave_retire(void);
+ /* ---------------------------------------------------------------- the daily player count
+  * (Help > Count me...; README "The player count"): once a day the relay counts this game.
+  * Sent: the version, the system, the game's region, and the day and number the relay gave
+@@ -735,6 +743,7 @@
+         }
+         if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
+         if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
++        if (!strcmp(key, "autosave")) { g_autosave = atoi(val) != 0; continue; }
+         if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
+         if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
+         if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
+@@ -917,6 +926,7 @@
+     fprintf(f, "player_name = %s\n", g_player_name);
+     fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
+     fprintf(f, "update_check = %d\n", g_update_auto);
++    fprintf(f, "autosave = %d\n", g_autosave);
+     fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
+     fprintf(f, "player_count = %d\n", g_count_me);
+     fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
+@@ -1197,10 +1207,13 @@
+         for (int i = 0; i < N_DRAWN; i++) names[i] = SHELLS[i].name;
+         for (int i = 0; i < g_nskins; i++) names[N_DRAWN + i] = g_skins[i].name;
+         menu_init(g_win, names, N_SHELLS);
++        menu_add_autosave();
+         {   static const char* keep[N_DRAWN + MAX_SKINS];             /* (the in-game menu keeps them) */
+             for (int i = 0; i < N_SHELLS; i++) keep[i] = names[i];
+             ingame_menu_set_shells(keep, N_SHELLS);
+             ingame_menu_set_values(menu_value_get, menu_value_adjust); }
++        autosave_offer();                                      /* Cheats > Autosave: continue from the last snapshot? */
++        if (autosave_enabled_any()) env_set("DQIX_RESUME_POINTS", "1");   /* playing together: resume points (session.c; the host's setting rules) */
+         if (g_update_auto && !session_requested() && update_project_dir()) update_check_async();
+         player_count_start();
+         update_actual();
+@@ -2277,6 +2290,12 @@
+         for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
+         if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
+     }
++    {   /* ...and the save mark in the top right corner (when this game's save was last written) */
++        int r[4]; const uint8_t* c = savemark_draw(w, h, r);
++        if (c) { int lw, lh; savemark_layer_size(&lw, &lh); gl_set_mark(c, lw, lh); }
++        for (int i = 0; i < 4; i++) v.mark[i] = (float)r[i];
++        if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.mark[2] = 0;
++    }
+     gl_present(&v);
+     window_shot_hook(w, h, 0);
+     if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
+@@ -2367,6 +2386,7 @@
+     int wide = g_wide && g_gl && !g_side_by_side;
+     menu_check(MI_PAUSE, g_paused);
+     menu_check(MI_UPDATE_AUTO, g_update_auto);
++    menu_check(MI_AUTOSAVE, g_autosave);
+     menu_check(MI_COUNT_ME, g_count_me);
+     menu_check(MI_TURBO, g_turbo);
+     menu_check(MI_DLC, g_opt.dlc);
+@@ -2738,6 +2758,116 @@
+     if (v) setenv(k, v, 1); else unsetenv(k);
+ #endif
+ }
++/* ---------------------------------------------------------------- Cheats > Autosave
++ * A live snapshot of the whole game (snapshot.c) every 5 minutes into autosave.snap (the one before stays as
++ * autosave.snap.prev); chat.c's mark flashes when one is written. At start the game offers to continue from the newest
++ * one that fits this version. Not while playing together (yet): every PC would need its own at the same moment. */
++#define AUTOSAVE_FILE "autosave.snap"
++int autosave_enabled(void);
++int autosave_enabled_any(void) { (void)autosave_enabled(); return g_autosave && snapshot_available(); }   /* alone or together (the mark) */
++int autosave_enabled(void) {
++    static int env = -1; if (env == -1) { const char* e = getenv("DQIX_AUTOSAVE"); env = e ? atoi(e) != 0 : -2; if (env >= 0) g_autosave = env; }   /* tests */
++    return g_autosave && !session_requested() && snapshot_available();
++}
++static void autosave_toggle(void) {
++    if (!g_autosave && !snapshot_available()) {
++        info_box(SDL_MESSAGEBOX_ERROR, "Autosave", "Autosave isn't available in this build of the game (snapshots need the Windows build "
++                 "made by optimize-multiplayer.ps1).", g_win);
++        return;
++    }
++    g_autosave = !g_autosave;
++    settings_save();
++    env_set("DQIX_RESUME_POINTS", g_autosave ? "1" : NULL);           /* (the next session)*/
++    menu_sync();
++    notice(g_autosave ? "Autosave on: a snapshot every 5 minutes" : "Autosave off");
++}
++/* a save from the save editor or Import replaced the save: the autosaves are older than it (loading one would bring the
++ * old save back), so they are put aside as <file>.old and not offered any more */
++static void autosave_retire(void) {
++    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    for (int i = 0; i < 2; i++) {
++        char old[64]; snprintf(old, sizeof old, "%s.old", files[i]);
++        FILE* f = fopen(files[i], "rb"); if (!f) continue; fclose(f);
++        remove(old); rename(files[i], old);
++    }
++}
++/* Cheats > Save editor: the save in the newest autosave. The save the snapshot holds (as it was when it was taken) goes
++ * to mods\system\bin\autosave-save.sav and the save editor opens it (dqix-editor.exe --save); Export there makes it the
++ * game's save (the game starts again with it, like any export) */
++static void autosave_edit(void) {
++    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    const char* root = update_project_dir();
++    if (!root) { info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The game's folder couldn't be found.", g_win); return; }
++    char out[1100], exe[1100];
++    snprintf(out, sizeof out, "%s\\mods\\system\\bin\\autosave-save.sav", root);
++    snprintf(exe, sizeof exe, "%s\\mods\\system\\bin\\dqix-editor.exe", root);
++    int i = 0;
++    while (i < 2 && !snapshot_extract_save(files[i], out)) i++;
++    if (i == 2) {
++        info_box(SDL_MESSAGEBOX_INFORMATION, "Save editor", "There is no autosave of this version of the game yet (Cheats > Autosave makes them).", g_win);
++        return;
++    }
++#ifdef _WIN32
++    FILE* t = fopen(exe, "rb");
++    if (!t) { info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The save editor comes with the cheats (DQIX Enhanced AR): install them, then try again.", g_win); return; }
++    fclose(t);
++    char cmd[3400]; snprintf(cmd, sizeof cmd, "\"%s\" \"%s\" --editor party --save \"%s\"", exe, root, out);
++    wchar_t wcmd[3400], wroot[1100];
++    MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wcmd, 3400); MultiByteToWideChar(CP_UTF8, 0, root, -1, wroot, 1100);
++    STARTUPINFOW si; memset(&si, 0, sizeof si); si.cb = sizeof si; PROCESS_INFORMATION pi;
++    if (!CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, wroot, &si, &pi)) {
++        info_box(SDL_MESSAGEBOX_ERROR, "Save editor", "The save editor couldn't be started.", g_win); return;
++    }
++    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
++    notice("The save editor opens the save from the autosave");
++#endif
++}
++static void autosave_offer(void) {
++    if (!g_win || session_requested() || getenv("DQIX_SNAPSHOT_LOAD") || !autosave_enabled()) return;
++    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    for (int i = 0; i < 2; i++) {
++        long when; uint64_t frame;
++        if (!snapshot_probe(files[i], &when, &frame)) continue;
++        time_t t = (time_t)when; struct tm* tm = localtime(&t);
++        char text[400];
++        snprintf(text, sizeof text, "Continue from the autosave of %02d.%02d.%04d %02d:%02d?\n\n"
++                 "Everything comes back as it was then: where you were, your party, your progress. Your save file is copied to "
++                 "the backups folder first.", tm ? tm->tm_mday : 0, tm ? tm->tm_mon + 1 : 0, tm ? tm->tm_year + 1900 : 0,
++                 tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0);
++        const char* b[2] = { "Continue from autosave", "Start normally" };
++        if (choose("Autosave", text, b, 2, 0, 1) == 0) env_set("DQIX_SNAPSHOT_LOAD", files[i]);
++        return;
++    }
++}
++
++/* A session lost a player (a friend's game closed, the connection broke): offer to start again with the same address or
++ * code. Both players press Reconnect: the game restarts (the save is written first, and a copy is in
++ * backups/autosave-1..3.sav), the host hosts again with the same relay code, and a guest keeps trying to join for a
++ * minute. DQIX_RECONNECT_TEST=yes|no answers for tests (the restarted game is asked nothing). */
++static void reconnect_check(void) {
++    static int asked;
++    if (asked || !session_broken()) return;
++    const char* spec = session_rejoin();
++    if (!spec) return;
++    const char* test = getenv("DQIX_RECONNECT_TEST");
++    if (!g_win && !test) return;
++    asked = 1;
++    SessionInfo si; session_info(&si);
++    char text[700];
++    snprintf(text, sizeof text,
++             "The session broke: %s\n\n"
++             "Reconnect starts the game again and %s with the same %s. Both of you press Reconnect (the other player's game "
++             "waits for about a minute). The game restarts from your last save in the game: anything since then is lost, so "
++             "if you can, save in the game first and choose Not now.",
++             si.message[0] ? si.message : "someone left.", si.host ? "hosts again" : "joins again", si.host ? "code" : "code or address");
++    int yes;
++    if (test) yes = !strcmp(test, "yes") || !strcmp(test, "always");
++    else { const char* b[2] = { "Reconnect", "Not now" }; yes = choose("Reconnect", text, b, 2, 0, 1) == 0; }
++    if (!yes) return;
++    if (test && strcmp(test, "always")) env_set("DQIX_RECONNECT_TEST", NULL);   /* (one answer per test; "always": every break) */
++    env_set("DQIX_JOIN_RETRY", "30");                              /* (2 s each) */
++    restart_with(spec);
++}
+ /* before playing with strangers: the save as it is now, kept in backups/ */
+ static void room_backup(void) {
+ #ifdef _WIN32
+@@ -3144,6 +3274,7 @@
+     save_backup_copy(kept, sizeof kept);
+     if (!kept[0]) { info_box(SDL_MESSAGEBOX_ERROR, "Import a save", "Your current save couldn't be copied to save-backups, so nothing was changed.", g_win); return; }
+     backup_replace(buf, size);
++    autosave_retire();                                             /* (older than this save: not offered any more) */
+     restart_with(NULL);
+ }
+ 
+@@ -3860,6 +3991,8 @@
+     case MI_UPDATE: update_menu(); break;
+     /* <<< mods */
+     case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
++    case MI_AUTOSAVE: autosave_toggle(); break;
++    case MI_AUTOSAVE_EDIT: autosave_edit(); break;
+     case MI_COUNT_ME:
+         g_count_me = !g_count_me;
+         if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
+@@ -4168,6 +4301,7 @@
+         const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
+         if (cm && g_win) notice("%s", cm);
+     }
++    reconnect_check();
+     if (g_win) {
+         const Uint8* ks = SDL_GetKeyboardState(NULL);
+         chat_frame();
+diff -ruN a/runtime/gl_render.c b/runtime/gl_render.c
+--- a/runtime/gl_render.c	2026-12-01 21:48:20.216788300 +0100
++++ b/runtime/gl_render.c	2026-12-02 01:47:23.175297000 +0100
+@@ -744,6 +744,7 @@
+ static GLuint prog_poly, prog_post, prog_comp, prog_copy, prog_piece, prog_screen, prog_ghost, prog_ff, prog_ovl;
+ static GLuint ovl_tex; static int ovl_w, ovl_h;                 /* the in-game menu (gl_set_overlay) */
+ static GLuint chat_tex; static int chat_w, chat_h;              /* the chat box (gl_set_chat) */
++static GLuint mark_tex; static int mark_w, mark_h;              /* the save mark (gl_set_mark) */
+ static GLuint ghost_tex[2], ghost_fbo[2]; static int ghost_cur = -1, ghost_w, ghost_h;
+ static GLuint bd_tex[GL_MAX_BACKDROPS];                     /* the main menu's art, one per time of day */
+ static GLuint skin_tex; static int skin_w, skin_h;          /* console photo (View > Console colour) */
+@@ -2154,6 +2155,19 @@
+         p_glDrawArrays(GL_TRIANGLES, 0, 6);
+         p_glDisable(GL_BLEND);
+     }
++    if (v->mark[2] > 0 && mark_tex && prog_ovl && mark_w > 0) {    /* the save mark: a corner of the window */
++        float W = (float)v->win_w, H = (float)v->win_h;
++        p_glEnable(GL_BLEND); p_glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD); p_glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
++        p_glUseProgram(prog_ovl);
++        p_glActiveTexture(GL_TEXTURE0); p_glBindTexture(GL_TEXTURE_2D, mark_tex); p_glBindSampler(0, 0);
++        p_glUniform1i(p_glGetUniformLocation(prog_ovl, "u_src"), 0);
++        p_glUniform4f(p_glGetUniformLocation(prog_ovl, "u_rect"), v->mark[0] / W * 2 - 1, 1 - (v->mark[1] + v->mark[3]) / H * 2,
++                      v->mark[2] / W * 2, v->mark[3] / H * 2);
++        p_glUniform4f(p_glGetUniformLocation(prog_ovl, "u_uv"), 0, 1, 1, -1);
++        p_glBindVertexArray(vao_quad);
++        p_glDrawArrays(GL_TRIANGLES, 0, 6);
++        p_glDisable(GL_BLEND);
++    }
+ }
+ static void present_menu_layer(const GlPresent* v) {
+     if (v->overlay && ovl_tex && prog_ovl && ovl_w == v->win_w && ovl_h == v->win_h) {   /* the in-game menu */
+@@ -2181,6 +2195,18 @@
+     p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+     chat_w = w; chat_h = h;
+ }
++void gl_set_mark(const uint8_t* rgba, int w, int h) {
++    if (!rgba || w <= 0 || h <= 0) { mark_w = mark_h = 0; return; }
++    if (!mark_tex) p_glGenTextures(1, &mark_tex);
++    p_glBindTexture(GL_TEXTURE_2D, mark_tex);
++    p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++    p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++    mark_w = w; mark_h = h;
++}
+ void gl_set_overlay(const uint8_t* rgba, int w, int h) {
+     if (!rgba || w <= 0 || h <= 0) { ovl_w = ovl_h = 0; return; }
+     if (!ovl_tex) p_glGenTextures(1, &ovl_tex);
+diff -ruN a/runtime/gl_render.h b/runtime/gl_render.h
+--- a/runtime/gl_render.h	2026-12-01 21:48:20.211608000 +0100
++++ b/runtime/gl_render.h	2026-12-02 01:47:23.517195300 +0100
+@@ -55,12 +55,14 @@
+     int held;                                         /* show the picture kept by gl_hold() instead of this frame's */
+     int overlay;                                      /* draw the in-game menu's layer on top (gl_set_overlay) */
+     float chat[4];                                    /* the chat box's layer (gl_set_chat) at x, y, w, h in window pixels; w 0: none */
++    float mark[4];                                    /* the save mark's layer (gl_set_mark): same */
+ } GlPresent;
+ #define GL_MAX_PIECES 24
+ /* The in-game menu's layer: RGBA, rows top-down, the window's size; drawn over
+  * the picture when GlPresent.overlay is set. rgba NULL: none. */
+ void gl_set_overlay(const uint8_t* rgba, int w, int h);
+ void gl_set_chat(const uint8_t* rgba, int w, int h);   /* the chat box (RGBA, rows top-down), drawn at GlPresent.chat */
++void gl_set_mark(const uint8_t* rgba, int w, int h);   /* the save mark (same), drawn at GlPresent.mark */
+ /* dynamic widescreen: the 3D screen's 2D windows moved right by px DS pixels (0: not); battle: only the battle messages */
+ void gl_set_ui_shift(int px, int battle);
+ int gl_ui_unshift(int* x, int y);
+diff -ruN a/runtime/gpu3d.c b/runtime/gpu3d.c
+--- a/runtime/gpu3d.c	2026-12-01 21:48:20.183379200 +0100
++++ b/runtime/gpu3d.c	2026-12-02 01:47:23.189817300 +0100
+@@ -2071,3 +2071,7 @@
+     clip_dirty = 1;
+     cur_bank = 0; cur_vram = vram_bank_v; cur_pram = pram;
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void gpu3d_snapshot_keeps(void) { snapshot_keep(&g_renderer3d, sizeof g_renderer3d); }
+diff -ruN a/runtime/input.c b/runtime/input.c
+--- a/runtime/input.c	2026-12-01 21:48:20.206938600 +0100
++++ b/runtime/input.c	2026-12-02 01:47:23.199566000 +0100
+@@ -302,3 +302,13 @@
+     if (channel == 4) return 0xF00;                   /* Z2 */
+     return 0x800;
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void input_snapshot_keeps(void) {     /* test scripts and the recording of this run's buttons (where a script is, comes with the game) */
++    snapshot_keep(&g_script, sizeof g_script); snapshot_keep(&g_nscript, sizeof g_nscript); snapshot_keep(&g_cap, sizeof g_cap);
++    snapshot_keep(&g_loaded, sizeof g_loaded);
++    snapshot_keep(g_alt, sizeof g_alt); snapshot_keep(g_nalt, sizeof g_nalt); snapshot_keep(g_altcap, sizeof g_altcap); snapshot_keep(g_altloaded, sizeof g_altloaded);
++    snapshot_keep(&g_rec, sizeof g_rec); snapshot_keep(&g_nrec, sizeof g_nrec); snapshot_keep(&g_rec_cap, sizeof g_rec_cap);
++    snapshot_keep(&g_cur, sizeof g_cur); snapshot_keep(&g_cur_open, sizeof g_cur_open);
++}
+diff -ruN a/runtime/io.c b/runtime/io.c
+--- a/runtime/io.c	2026-12-01 21:48:20.189584000 +0100
++++ b/runtime/io.c	2026-12-02 01:47:23.214613500 +0100
+@@ -3,6 +3,7 @@
+ #include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include "snapshot.h"
+ #include "nds.h"
+ #include "text_hd.h"
+ /* DQIX_RAMDUMP=dir,frame,frame...: main RAM at those frames (debugging) */
+@@ -190,7 +191,7 @@
+             if (g_frame_limit && g_frame >= g_frame_limit) rt_exit(0);
+         }
+         if (g_vcount < 192) gpu_render_line((int)g_vcount);
+-        else if (g_vcount == 192) { gpu_frame_done(); gpu3d_vblank(); frontend_frame(); input_update(); }
++        else if (g_vcount == 192) { gpu_frame_done(); gpu3d_vblank(); snapshot_point(); frontend_frame(); input_update(); }
+         else if (g_vcount == 215) gpu3d_render_start();
+         line_events(&g_c9);
+         line_events(&g_c7);
+@@ -355,3 +356,7 @@
+     default: break;
+     }
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void io_snapshot_keeps(void) { snapshot_keep(&g_frame_limit, sizeof g_frame_limit); }
+diff -ruN a/runtime/main.c b/runtime/main.c
+--- a/runtime/main.c	2026-12-01 21:48:20.193776400 +0100
++++ b/runtime/main.c	2026-12-02 01:47:23.237871900 +0100
+@@ -76,6 +76,7 @@
+ char** g_argv;
+ int dqix_main(int argc, char** argv) {
+     g_argv = argv;
++    { uint8_t* sb; size_t ss; threads_stacks(&sb, &ss); }   /* the threads' stacks at their fixed address, before anything else takes it (snapshot.c) */
+     if (argc < 3) {
+         fprintf(stderr, "usage: %s <rom.nds> <extract/usa dir> [frames] [log level] [save file]\n", argv[0]);
+         return 2;
+@@ -96,7 +97,12 @@
+     vram_remap();
+     threads_init();
+     threads_start_arm7(rom32(0x34));
+-    dispatch_call(&g_arm9, rom32(0x24), 0);
+-    LOG_WARN("the game's entry function returned\n");
++    threads_run_arm9(rom32(0x24));               /* (on its own stack: threads.c) */
+     return 0;
+ }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void main_snapshot_keeps(void) {
++    snapshot_keep(&g_rom, sizeof g_rom); snapshot_keep(&g_rom_size, sizeof g_rom_size); snapshot_keep(&g_argv, sizeof g_argv);
++}
+diff -ruN a/runtime/menu.h b/runtime/menu.h
+--- a/runtime/menu.h	2026-12-01 21:48:20.195867000 +0100
++++ b/runtime/menu.h	2026-12-02 01:47:23.520805500 +0100
+@@ -36,6 +36,7 @@
+      * matches the settings is ticked */
+     MI_P_BASIC = 370, MI_P_BASIC_DUAL, MI_P_DYN,
+     MI_P_CL_STACKED, MI_P_CL_SHOWDS, MI_P_CL_SIDE, MI_P_CL_CORNER, MI_P_CL_TWO,
++    MI_AUTOSAVE = 380, MI_AUTOSAVE_EDIT,                                                  /* Cheats > Autosave (snapshot.c) */
+     /* the Cheats menu: 400.. (cheats.h) */
+ };
+ 
+@@ -72,6 +73,7 @@
+ void menu_init_second(SDL_Window* win);
+ void menu_show_second(int on);
+ void menu_check(int id, int on);
++void menu_add_autosave(void);               /* Cheats > Autosave (Windows: in the mods' Cheats tab, or its own) */
+ void menu_enable(int id, int on);
+ int menu_command(const SDL_Event* e);         /* the chosen item, or 0 */
+ 
+diff -ruN a/runtime/menu_items.c b/runtime/menu_items.c
+--- a/runtime/menu_items.c	2026-12-01 21:48:20.168842500 +0100
++++ b/runtime/menu_items.c	2026-12-02 01:47:23.256924800 +0100
+@@ -189,6 +189,7 @@
+         SEP,
+         IT(MI_MODS_HELP, "&What is this?", NULL),
+     END,
++#if 0   /* hidden: sackchief's Cheats tab (cheats.c, USA cheats) - the mods' own Cheats tab is used instead; Autosave is added there (menu_win32.c menu_add_autosave) */
+     SUB("&Cheats"),                                       /* (cheats.c: the USA version) */
+         SUB("&Party"),
+             IT(MI_CH_INF_HP, "Infinite &HP (in battles)", NULL),
+@@ -232,6 +233,7 @@
+         IT(MI_CH_ALLOFF, "&Turn off every cheat", NULL),
+         IT(MI_CH_HELP, "&What is this?", NULL),
+     END,
++#endif
+     SUB("&Help"),
+         IT(MI_CONTROLS, "&Controls", NULL),
+         IT(MI_UPDATE, "Check for &updates...", NULL),
+diff -ruN a/runtime/menu_win32.c b/runtime/menu_win32.c
+--- a/runtime/menu_win32.c	2026-12-01 21:48:20.196921300 +0100
++++ b/runtime/menu_win32.c	2026-12-02 01:47:23.263122100 +0100
+@@ -203,6 +203,24 @@
+     if (g_hwnd2 && IsWindow(g_hwnd2)) SetMenu(g_hwnd2, on ? g_bar2 : NULL);
+ }
+ 
++/* Cheats > Autosave (snapshot.c): appended to the Cheats tab the mods add, or in a Cheats tab of its own */
++void menu_add_autosave(void) {
++    if (!g_bar) return;
++    HMENU ch = NULL; int n = GetMenuItemCount(g_bar); wchar_t t[32];
++    for (int i = 0; i < n; i++)
++        if (GetMenuStringW(g_bar, (UINT)i, t, 32, MF_BYPOSITION) && !lstrcmpW(t, L"&Cheats")) { ch = GetSubMenu(g_bar, i); break; }
++    if (ch) sep(ch);
++    else {
++        ch = CreatePopupMenu();
++        int at = n;
++        if (n > 0 && GetMenuStringW(g_bar, (UINT)(n - 1), t, 32, MF_BYPOSITION) && !lstrcmpW(t, L"&Help")) at = n - 1;
++        InsertMenuW(g_bar, (UINT)at, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)ch, L"&Cheats");
++    }
++    item(ch, MI_AUTOSAVE, L"&Autosave (a snapshot after battles, cutscenes and new places; asks at start whether to continue)");
++    item(ch, MI_AUTOSAVE_EDIT, L"Save editor: the save in the &newest autosave...");
++    if (g_hwnd) DrawMenuBar(g_hwnd);
++}
++
+ void menu_check_os(int id, int on) {
+     if (g_bar) CheckMenuItem(g_bar, (UINT)id, MF_BYCOMMAND | (on ? MF_CHECKED : MF_UNCHECKED));
+ }
+@@ -770,6 +788,7 @@
+ void menu_enable_os(int id, int on) { (void)id; (void)on; }
+ int menu_command(const SDL_Event* e) { (void)e; return 0; }
+ #endif
++void menu_add_autosave(void) {}                                  /* (Autosave needs the Windows build) */
+ int session_window_open(SDL_Window* win) { (void)win; return 0; }
+ void volume_window_open(SDL_Window* win, int* volume, int* mute) { (void)win; (void)volume; (void)mute; }
+ void volume_window_refresh(void) {}
+diff -ruN a/runtime/nds.h b/runtime/nds.h
+--- a/runtime/nds.h	2026-12-01 21:48:20.200663500 +0100
++++ b/runtime/nds.h	2026-12-02 01:47:23.539372100 +0100
+@@ -1,5 +1,6 @@
+ /* DQIX PC runtime: shared state for the emulated DS hardware (both CPUs). */
+ #pragma once
++#define DQIX_MPFIX 1        /* the multiplayer fix's parts of this header are in (snapshot.c builds to nothing without it) */
+ #include <stdint.h>
+ #include <stddef.h>
+ #include <stdio.h>
+@@ -180,6 +181,7 @@
+ void backup_replace(const uint8_t* img, uint32_t size);      /* a new save, written at once */
+ const char* backup_path(void);
+ void backup_flush(void);
++long backup_last_write(void);                 /* when this game's save was last written to its file (time_t; 0: not yet) */
+ const uint8_t* backup_image(uint32_t* size);   /* the save as the game will see it */
+ int backup_unlock_dlc(void);              /* downloadable quests + special guests (see card.c) */
+ void math_div(void);
+@@ -216,6 +218,8 @@
+ void threads_after_irq(Cpu* c);
+ void* threads_current_coro(Core* k);
+ void threads_start_arm7(uint32_t entry);
++void threads_run_arm9(uint32_t entry);        /* runs the game (its first thread on its own stack); returns if the game's entry returns */
++int threads_stacks(uint8_t** base, size_t* size);   /* the game threads' stack region; 1 = at its fixed address (snapshots possible) */
+ extern unsigned g_thread_switches;
+ 
+ /* ---- BIOS ---- */
+diff -ruN a/runtime/session.c b/runtime/session.c
+--- a/runtime/session.c	2026-12-01 21:48:20.203809800 +0100
++++ b/runtime/session.c	2026-12-02 01:47:23.366565800 +0100
+@@ -11,6 +11,7 @@
+ #include "upnp.h"
+ #include "portmap.h"
+ #include "relay.h"
++#include "snapshot.h"
+ 
+ #ifdef _WIN32
+ #include <winsock2.h>
+@@ -116,6 +117,7 @@
+ } Console;
+ 
+ static int g_hidden, g_running, g_requested, g_host, g_me, g_n = 1, g_delay = 4;
++static int g_broken, g_quiet_loss;                      /* a running session lost someone (peer_lost); the host removed them */
+ static int g_state;                 /* SessionInfo.state */
+ static int g_start_req, g_cancel_req, g_auto_players;
+ static Console g_con[SESSION_MAX];
+@@ -130,6 +132,7 @@
+ static char g_rom_path[1024], g_extract_path[1024], g_shm[64];
+ static uint64_t g_sent_frames;      /* my inputs sent so far */
+ static uint64_t g_hash_next = HASH_EVERY;   /* my next fingerprint to send */
++static int g_resume_points = -1;            /* resume points this session (the host's Cheats > Autosave, M_START); -1: not known yet */
+ typedef struct { int k; uint64_t frame, hash; } PendingHash;
+ static PendingHash g_pending[64];
+ static int g_npending;
+@@ -396,12 +399,155 @@
+     }
+ }
+ 
++/* ---------------------------------------------------------------- resume points
++ * Playing together, every RESUME_EVERY frames (60 s; DQIX_RESUME_EVERY for tests) every console of the session -
++ * on every PC - stops at the same frame, after it was drawn: first all consoles of this PC wait for each other
++ * (air.c), then each takes a live snapshot of itself (snapshot.c) into session/resume-<player>.snap, and this PC's
++ * own console saves the air between them (session/resume-air.bin) and what the session was (session/resume.txt).
++ * The set before stays as *.prev. The game is deterministic, so every PC's snapshots of the same frame are alike.
++ *
++ * After a break both players press Reconnect: the host compares what each PC has and starts the session again
++ * from the newest frame every PC has (M_START carries it), and every console continues from its snapshot of that
++ * frame instead of starting the game - nothing since that frame is lost but the last moments. */
++#define RESUME_EVERY 3600
++int air_snap_arrive(uint64_t f, int (*wait)(void));
++int air_snap_done(uint64_t f, int lead, int (*wait)(void));
++void air_snap_release(uint64_t f);
++const void* air_shared(size_t* n);
++int air_resume(const void* img, size_t n, uint64_t f, int delay);
++
++static uint64_t resume_every(void) {
++    static uint64_t e;
++    if (!e) { const char* v = getenv("DQIX_RESUME_EVERY"); e = v && atoll(v) > 0 ? (uint64_t)atoll(v) : RESUME_EVERY; e -= e % HASH_EVERY; if (!e) e = HASH_EVERY; }
++    return e;
++}
++static double g_resume_deadline;
++static int resume_wait(void) {                         /* 0: waited 10 s - something is wrong, go on without this point */
++    if (now_ms() > g_resume_deadline) return 0;
++    if (g_hidden) rt_yield(); else sleep_ms(1);
++    return 1;
++}
++static void rotate(const char* path) {
++    char prev[300]; snprintf(prev, sizeof prev, "%s.prev", path);
++    remove(prev); rename(path, prev);
++}
++
++void session_resume_point(void) {
++    if (!g_running || g_local) return;
++    if (g_resume_points < 0) g_resume_points = getenv("DQIX_RESUME_POINTS") != NULL;   /* (hidden consoles: from the host's settings for them) */
++    if (!g_resume_points) return;
++    uint64_t f = g_frame;
++    if (!f || f % resume_every()) return;
++    g_resume_deadline = now_ms() + 10000;
++    if (!air_snap_arrive(f, resume_wait)) { LOG_WARN("session: player %d skips the resume point at frame %llu (the others didn't come)\n", g_me + 1, (unsigned long long)f); return; }
++    char path[64]; snprintf(path, sizeof path, "session/resume-%d.snap", g_me);
++    int ok = snapshot_available() && snapshot_take(path);   /* (a resumed console continues right here) */
++    if (!ok) LOG_WARN("session: no resume point of player %d at frame %llu\n", g_me + 1, (unsigned long long)f);
++    g_resume_deadline = now_ms() + 10000;
++    int all = air_snap_done(f, !g_hidden, resume_wait);
++    if (g_hidden) return;
++    if (!all) { flog("resume point at frame %llu incomplete: skipped", (unsigned long long)f); air_snap_release(f); return; }
++    {   /* this PC's own console: the air and what the session was */
++        size_t n; const void* img = air_shared(&n);
++        rotate("session/resume-air.bin");
++        FILE* a = fopen("session/resume-air.bin", "wb");
++        if (a) { fwrite("DQIXAIR1", 1, 8, a); fwrite(&f, 1, 8, a); uint64_t nn = n; fwrite(&nn, 1, 8, a); fwrite(img, 1, n, a); fclose(a); }
++        rotate("session/resume.txt");
++        FILE* m = fopen("session/resume.txt", "w");
++        if (m) {
++            fprintf(m, "frame=%llu\nplayers=%d\nme=%d\nbuild=%016llx\n", (unsigned long long)f, g_n, g_me, (unsigned long long)build_id());
++            for (int k = 0; k < g_n; k++) fprintf(m, "name%d=%s\n", k, g_con[k].name);
++            fclose(m);
++        }
++    }
++    air_snap_release(f);
++    flog("resume point at frame %llu", (unsigned long long)f);
++}
++
++/* a set this PC has (suffix "" = the newest, ".prev" = the one before): its frame, or 0 if incomplete */
++static uint64_t resume_set(const char* suffix, int* players, char names[][32]) {
++    char p[96]; snprintf(p, sizeof p, "session/resume.txt%s", suffix);
++    FILE* m = fopen(p, "r");
++    if (!m) return 0;
++    unsigned long long f = 0, bid = 0; int n = 0; char line[128];
++    while (fgets(line, sizeof line, m)) {
++        line[strcspn(line, "\r\n")] = 0;
++        int k;
++        if (sscanf(line, "frame=%llu", &f) == 1 || sscanf(line, "players=%d", &n) == 1 || sscanf(line, "build=%llx", &bid) == 1) continue;
++        if (sscanf(line, "name%d=", &k) == 1 && k >= 0 && k < SESSION_MAX && names) { const char* e = strchr(line, '='); snprintf(names[k], 32, "%s", e ? e + 1 : ""); }
++    }
++    fclose(m);
++    if (!f || n < 1 || n > SESSION_MAX || bid != build_id()) return 0;       /* (another build of the game: its snapshots don't fit) */
++    for (int k = 0; k < n; k++) {
++        uint64_t ff; snprintf(p, sizeof p, "session/resume-%d.snap%s", k, suffix);
++        if (!snapshot_frame_of(p, &ff) || ff != f) return 0;
++    }
++    snprintf(p, sizeof p, "session/resume-air.bin%s", suffix);
++    FILE* a = fopen(p, "rb"); char mg[8]; uint64_t af = 0;
++    int ok = a && fread(mg, 1, 8, a) == 8 && !memcmp(mg, "DQIXAIR1", 8) && fread(&af, 1, 8, a) == 8 && af == f;
++    if (a) fclose(a);
++    if (!ok) return 0;
++    if (players) *players = n;
++    return f;
++}
++static void resume_frames(uint64_t* cur, uint64_t* prev) { *cur = resume_set("", NULL, NULL); *prev = resume_set(".prev", NULL, NULL); }
++
++static uint64_t g_resume;                    /* M_START: the frame every console continues from (0 = a new game) */
++static uint64_t g_peer_resume[SESSION_MAX][2];
++static char g_resume_path[SESSION_MAX][64];
++
++/* host: the newest frame every PC has a whole set of, with the same players in the same places */
++static uint64_t resume_choose(void) {
++    char names[2][SESSION_MAX][32]; int pl[2] = { 0, 0 }; uint64_t mine[2];
++    memset(names, 0, sizeof names);
++    mine[0] = resume_set("", &pl[0], names[0]); mine[1] = resume_set(".prev", &pl[1], names[1]);
++    uint64_t best = 0;
++    for (int s = 0; s < 2; s++) {
++        uint64_t f = mine[s];
++        if (!f || f <= best || pl[s] != g_n) continue;
++        int fits = 1;
++        for (int k = 0; k < g_n && fits; k++) if (strcmp(names[s][k], g_con[k].name)) fits = 0;
++        for (int k = 1; k < g_n && fits; k++) if (g_peer_resume[k][0] != f && g_peer_resume[k][1] != f) fits = 0;
++        if (fits) best = f;
++        else flog("resume point at frame %llu doesn't fit: other players, names or a PC without it", (unsigned long long)f);
++    }
++    return best;
++}
++
++/* every console of this PC continues from frame g_resume: the air as it was, the buttons from there on alike everywhere */
++static int resume_prepare(void) {
++    const char* suf = NULL;
++    if (resume_set("", NULL, NULL) == g_resume) suf = ""; else if (resume_set(".prev", NULL, NULL) == g_resume) suf = ".prev";
++    if (!suf) return 0;
++    char p[96]; snprintf(p, sizeof p, "session/resume-air.bin%s", suf);
++    FILE* a = fopen(p, "rb"); if (!a) return 0;
++    uint8_t hdr[24]; uint64_t n = 0; int ok = fread(hdr, 1, 24, a) == 24;
++    if (ok) memcpy(&n, hdr + 16, 8);
++    uint8_t* img = ok && n < (64u << 20) ? malloc((size_t)n) : NULL;
++    ok = img && fread(img, 1, (size_t)n, a) == n;
++    fclose(a);
++    if (ok) ok = air_resume(img, (size_t)n, g_resume, g_delay);
++    free(img);
++    if (!ok) return 0;
++    for (int k = 0; k < g_n; k++) snprintf(g_resume_path[k], sizeof g_resume_path[k], "session/resume-%d.snap%s", k, suf);
++#ifdef _WIN32
++    SetEnvironmentVariableA("DQIX_SNAPSHOT_LOAD", g_resume_path[g_me]); _putenv_s("DQIX_SNAPSHOT_LOAD", g_resume_path[g_me]);
++#else
++    setenv("DQIX_SNAPSHOT_LOAD", g_resume_path[g_me], 1);
++#endif
++    g_sent_frames = g_resume + (uint64_t)g_delay;           /* the first `delay` frames are neutral on every PC */
++    g_hash_next = g_resume;
++    return 1;
++}
++
+ static void host_hello(Peer* p, Rd* r) {
+     char magic[9] = { 0 }; const uint8_t* m = r_get(r, 8); if (m) memcpy(magic, m, 8);
+     char ver[32]; r_str(r, ver, 32);
+     Console c = { 0 };
+     get_console(r, &c);
+     uint64_t theirs = r->pos + 8 <= r->n ? r_u64(r) : 0;
++    uint64_t res_cur = 0, res_prev = 0;
++    if (r->pos + 16 <= r->n) { res_cur = r_u64(r); res_prev = r_u64(r); }
+     flog("they say hello: %s, version %s, build %016llx%s", r->bad ? "(unreadable)" : c.name, ver, (unsigned long long)theirs,
+          strcmp(magic, MAGIC) ? " (not a DQIX session program)" : "");
+     Buf b = { 0 };
+@@ -420,6 +566,8 @@
+     send_msg(p, M_WELCOME, &b); free(b.d);
+     news("%s joined (player %d)", c.name, k + 1);
+     g_build[k] = theirs;
++    g_peer_resume[k][0] = res_cur; g_peer_resume[k][1] = res_prev;
++    if (res_cur || res_prev) flog("%s can resume from frame %llu or %llu", c.name, (unsigned long long)res_cur, (unsigned long long)res_prev);
+     host_send_lobby();
+ }
+ 
+@@ -559,8 +707,8 @@
+     LibHandle lib;
+     int (*core_main)(int, char**);
+     CoreHost host;
+-    char* env[12];
+-    char envbuf[14][300];
++    char* env[18];
++    char envbuf[17][300];
+     char* argv[8];
+     char argbuf[3][300];
+ #ifdef _WIN32
+@@ -636,6 +784,44 @@
+     return ok;
+ }
+ 
++#ifdef _WIN32
++/* Move a copy of dqixcore.dll to its own load address (like editbin /rebase): every absolute address in it
++ * (the relocations) shifts by the difference, and the header names the new address. The copies of the library
++ * then always load at the same, different addresses, so a snapshot of a hidden console fits the next run. */
++static int pe_rebase(const char* path, uint64_t base) {
++    FILE* f = fopen(path, "rb"); if (!f) return 0;
++    fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
++    uint8_t* d = malloc((size_t)n); int ok = d && fread(d, 1, (size_t)n, f) == (size_t)n; fclose(f);
++    if (!ok) { free(d); return 0; }
++    IMAGE_NT_HEADERS64* nt = (IMAGE_NT_HEADERS64*)(d + ((IMAGE_DOS_HEADER*)d)->e_lfanew);
++    if (nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) { free(d); return 0; }
++    IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt); unsigned ns = nt->FileHeader.NumberOfSections;
++    #define RVA2OFF(rva) ({ uint32_t r_ = (rva); long o_ = -1; for (unsigned i_ = 0; i_ < ns; i_++)         if (r_ >= sec[i_].VirtualAddress && r_ < sec[i_].VirtualAddress + sec[i_].SizeOfRawData) { o_ = (long)(r_ - sec[i_].VirtualAddress + sec[i_].PointerToRawData); break; } o_; })
++    int64_t delta = (int64_t)(base - nt->OptionalHeader.ImageBase);
++    IMAGE_DATA_DIRECTORY rd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
++    long ro = rd.Size ? RVA2OFF(rd.VirtualAddress) : -1;
++    if (delta && ro < 0) { free(d); return 0; }
++    for (uint32_t done = 0; delta && done < rd.Size; ) {
++        IMAGE_BASE_RELOCATION* b = (IMAGE_BASE_RELOCATION*)(d + ro + done);
++        if (b->SizeOfBlock < 8) break;
++        uint16_t* e = (uint16_t*)(b + 1); unsigned ne = (b->SizeOfBlock - 8) / 2;
++        for (unsigned i = 0; i < ne; i++) {
++            int type = e[i] >> 12; long o = RVA2OFF(b->VirtualAddress + (e[i] & 0xFFF));
++            if (o < 0 || o + 8 > n) continue;
++            if (type == IMAGE_REL_BASED_DIR64) { uint64_t v; memcpy(&v, d + o, 8); v += (uint64_t)delta; memcpy(d + o, &v, 8); }
++            else if (type == IMAGE_REL_BASED_HIGHLOW) { uint32_t v; memcpy(&v, d + o, 4); v += (uint32_t)delta; memcpy(d + o, &v, 4); }
++        }
++        done += b->SizeOfBlock;
++    }
++    #undef RVA2OFF
++    nt->OptionalHeader.ImageBase = base;
++    nt->OptionalHeader.DllCharacteristics &= (uint16_t)~IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE;
++    f = fopen(path, "wb"); ok = f && fwrite(d, 1, (size_t)n, f) == (size_t)n; if (f && fclose(f) != 0) ok = 0;
++    free(d);
++    return ok;
++}
++#endif
++
+ /* set up player k's console from its own copy of the library; 0 = not possible here */
+ static int host_console(int k) {
+     char dir[1024], lib[1200], copy[300];
+@@ -645,6 +831,10 @@
+     snprintf(copy, sizeof copy, "session/core%d" LIB_EXT, k + 1);
+     if (!copy_file(lib, copy)) return 0;
+ #ifdef _WIN32
++    if (!pe_rebase(copy, 0x200000000ull + (uint64_t)k * 0x10000000ull))     /* each copy at its own fixed address (snapshot.c) */
++        LOG_WARN("session: %s keeps its address (snapshots of player %d's console are off)\n", copy, k + 1);
++#endif
++#ifdef _WIN32
+     char full[MAX_PATH]; GetFullPathNameA(copy, MAX_PATH, full, NULL);
+ #else
+     char full[4096]; if (!realpath(copy, full)) return 0;
+@@ -672,6 +862,9 @@
+     snprintf(h->envbuf[e++], 300, "DQIX_NO_SETTINGS=1");
+     snprintf(h->envbuf[e++], 300, "DQIX_UTC_OFFSET=%lld", (long long)g_utc_off);
+     snprintf(h->envbuf[e++], 300, "DQIX_NOWINDOW=1");
++    if (g_resume && g_resume_path[k][0]) snprintf(h->envbuf[e++], 300, "DQIX_SNAPSHOT_LOAD=%s", g_resume_path[k]);
++    if (g_resume_points > 0) snprintf(h->envbuf[e++], 300, "DQIX_RESUME_POINTS=1");
++    if (getenv("DQIX_RESUME_EVERY")) snprintf(h->envbuf[e++], 300, "DQIX_RESUME_EVERY=%.40s", getenv("DQIX_RESUME_EVERY"));   /* tests */
+     if (getenv("DQIX_HIDDEN_DUMP") && getenv("DQIX_DUMP_AT")) {            /* tests: the hidden screens too */
+         snprintf(h->envbuf[e++], 300, "DQIX_DUMP=%s%d,1", getenv("DQIX_HIDDEN_DUMP"), k + 1);
+         snprintf(h->envbuf[e++], 300, "DQIX_DUMP_AT=%.280s", getenv("DQIX_DUMP_AT"));
+@@ -776,7 +969,9 @@
+     for (int k = 0; k < g_n; k++) air_set_name(k, g_con[k].name);
+     get_wfc(&g_wfc_rd);
+     free(g_wfc_buf); g_wfc_buf = NULL; memset(&g_wfc_rd, 0, sizeof g_wfc_rd);
+-    for (int k = 0; k < g_n; k++) for (int f = 0; f < g_delay; f++) air_input_put(k, (uint64_t)f, 0);
++    if (g_resume && !resume_prepare()) { flog("can't resume from frame %llu here: a new game", (unsigned long long)g_resume); g_resume = 0; }
++    if (g_resume) flog("resuming from frame %llu (every console continues from its snapshot)", (unsigned long long)g_resume);
++    else for (int k = 0; k < g_n; k++) for (int f = 0; f < g_delay; f++) air_input_put(k, (uint64_t)f, 0);
+ #ifndef _WIN32
+     setpgid(0, 0); atexit(kill_children);
+ #endif
+@@ -797,6 +992,10 @@
+     Buf b = { 0 };
+     g_utc_off = rtc_utc_offset();
+     b_u8(&b, (uint8_t)g_n); b_u8(&b, (uint8_t)g_delay); b_u64(&b, (uint64_t)g_rtc); b_u64(&b, (uint64_t)g_utc_off);
++    g_resume = resume_choose();
++    b_u64(&b, g_resume);
++    g_resume_points = getenv("DQIX_RESUME_POINTS") != NULL;      /* the host's Cheats > Autosave rules the session */
++    b_u8(&b, (uint8_t)g_resume_points);
+     char shm[64]; snprintf(shm, sizeof shm, "%s", ""); (void)shm;
+     for (int k = 0; k < g_n; k++) put_console(&b, &g_con[k]);
+     size_t wfc_at = b.n;
+@@ -972,7 +1171,7 @@
+         Buf b = { 0 }; b_str(&b, "The host removed you from the session.", 96); send_msg(&g_peer[i], M_REFUSE, &b); free(b.d);
+         peer_io(&g_peer[i]);                                       /* (said, then closed) */
+         news("%s was removed from the session", g_con[k].name);
+-        peer_lost(i);
++        g_quiet_loss = 1; peer_lost(i); g_quiet_loss = 0;
+         break;
+     }
+ }
+@@ -1052,6 +1251,8 @@
+     }
+     case M_START: {
+         int n = r_u8(r), d = r_u8(r); int64_t rtc = (int64_t)r_u64(r); g_utc_off = (int64_t)r_u64(r);
++        g_resume = r_u64(r);
++        g_resume_points = r_u8(r);
+         if (n < 1 || n > SESSION_MAX) break;
+         lock();
+         g_n = n; g_delay = d; g_rtc = rtc;
+@@ -1080,11 +1281,18 @@
+     }
+ }
+ 
++/* A running session lost someone (a friend's game closed, the connection broke): the window offers Reconnect (frontend_sdl.c).
++ * A player the host removed doesn't count. */
++
++int session_broken(void) { return g_broken; }
++const char* session_rejoin(void) { const char* e = getenv("DQIX_SESSION"); return e && (!strncmp(e, "host", 4) || !strncmp(e, "join:", 5)) ? e : NULL; }
++
+ static void peer_lost(int i) {
+     Peer* p = &g_peer[i];
+     int k = p->index;
+     flog("connection %d (player %d) closed or broke (socket error %d)", i, k + 1, sock_errno());
+     peer_close(p);
++    if (g_running && !g_quiet_loss && !g_local && (g_host ? k > 0 : 1)) g_broken = 1;
+     if (g_host) {
+         if (k <= 0) return;
+         if (g_running) {
+@@ -1236,7 +1444,15 @@
+     char code[16] = "", shown[24] = "", rwhy[256] = "";
+     int relayed = 0;
+     if (relay_url()[0] && !getenv("DQIX_NO_RELAY")) {
+-        relay_new_code(code, sizeof code);
++        {   /* a Reconnect (frontend_sdl.c) hosts again with the code the friends already have */
++            const char* keep = getenv("DQIX_RELAY_CODE");
++            if (keep && *keep) snprintf(code, sizeof code, "%.15s", keep); else relay_new_code(code, sizeof code);
++#ifdef _WIN32
++            SetEnvironmentVariableA("DQIX_RELAY_CODE", code); _putenv_s("DQIX_RELAY_CODE", code);
++#else
++            setenv("DQIX_RELAY_CODE", code, 1);
++#endif
++        }
+         if (getenv("DQIX_ROOM_OPEN")) relay_set_listing(g_name, getenv("DQIX_ROOM_NOTE"));   /* open to anyone: listed */
+         relayed = relay_host_start(code, g_port, rwhy, sizeof rwhy);
+         if (relayed) relay_show_code(code, shown, sizeof shown);
+@@ -1412,6 +1628,7 @@
+     my_console(&me);
+     Buf b = { 0 };
+     b_put(&b, MAGIC, 8); b_str(&b, DQIX_VERSION, 32); put_console(&b, &me); b_u64(&b, build_id());
++    { uint64_t rc, rp; resume_frames(&rc, &rp); b_u64(&b, rc); b_u64(&b, rp); }      /* resume points this PC has */
+     send_msg(&g_peer[0], M_HELLO, &b);
+     free(b.d);
+     return 1;
+@@ -1533,7 +1750,9 @@
+         g_state = 1;
+         news("connecting with the code %s", g_addr);
+         char why[256]; int lp = 0;
+-        if (!relay_join_start(code, &lp, why, sizeof why)) { news("%s", why); g_state = 5; }
++        int tries = getenv("DQIX_JOIN_RETRY") ? atoi(getenv("DQIX_JOIN_RETRY")) : 0, got;     /* Reconnect: the host needs a few seconds to be back */
++        while (!(got = relay_join_start(code, &lp, why, sizeof why)) && tries-- > 0) sleep_ms(2000);
++        if (!got) { news("%s", why); g_state = 5; }
+         else if (!start_join("127.0.0.1", lp)) g_state = 5;
+         else news("connected to the relay: waiting for the host to let you in");
+     } else if (!strncmp(e, "join:", 5)) {
+@@ -1548,7 +1767,10 @@
+         news("connecting to %s", g_addr);
+         if (home_address(a)) news("%s is an address inside one home network: it only works for players in that home. "
+                                   "For a friend far away, ask them for the code their game shows.", a);
+-        if (!start_join(a, port)) { g_state = 5; }
++        {   int tries = getenv("DQIX_JOIN_RETRY") ? atoi(getenv("DQIX_JOIN_RETRY")) : 0, got;     /* Reconnect: the host needs a few seconds to be back */
++            while (!(got = start_join(a, port)) && tries-- > 0) sleep_ms(2000);
++            if (!got) { g_state = 5; }
++        }
+     } else if (!strncmp(e, "local:", 6)) {
+         /* tests: N consoles on this PC only, the others' buttons from DQIX_INPUT_1..3, each its own MAC */
+         int n = atoi(e + 6); if (n < 2) n = 2; if (n > SESSION_MAX) n = SESSION_MAX;
+diff -ruN a/runtime/session.h b/runtime/session.h
+--- a/runtime/session.h	2026-12-01 21:48:20.186999600 +0100
++++ b/runtime/session.h	2026-12-02 01:47:23.556380500 +0100
+@@ -59,6 +59,9 @@
+     int desync;
+ } SessionInfo;
+ void session_info(SessionInfo* out);
++void session_resume_point(void);          /* snapshot.c, each frame: playing together, every console snapshots at the same resume frames */
++int session_broken(void);                 /* a running session lost a player (not one the host removed): offer Reconnect */
++const char* session_rejoin(void);         /* DQIX_SESSION as this game started (host:... / join:...), to start the same again; NULL: none */
+ void session_start_now(void);             /* host: everyone is here */
+ void session_cancel(void);
+ void session_set_name(const char* name);
+diff -ruN a/runtime/threads.c b/runtime/threads.c
+--- a/runtime/threads.c	2026-12-01 21:48:20.219393200 +0100
++++ b/runtime/threads.c	2026-12-02 01:47:23.410541300 +0100
+@@ -17,12 +17,17 @@
+  * thread is running to the current ARM7 thread; arm7_yield() switches back.
+  */
+ #include <string.h>
++#ifdef _WIN32
++#include <windows.h>
++#endif
+ #include "nds.h"
+ #include "coro.h"
++#include "snapshot.h"
+ 
+ #define RESUME_IRQ   0xFFFF0004u   /* our marker: switched out at an interrupt */
+ #define THREAD_STACK (2u << 20)
+ #define MAX_THREADS  64
++#define ARM9_MAIN_STACK (64u << 20)   /* the ARM9's first thread (it ran on the program's own 64 MB stack before) */
+ 
+ typedef struct Thread {
+     uint32_t ctx;          /* OSContext address (== OSThread address) */
+@@ -54,6 +59,52 @@
+ static Coro* g_arm9_resume;     /* the ARM9 coroutine to return to from the ARM7 */
+ static int g_in_arm7;
+ 
++/* ---------------------------------------------------------------- the stacks
++ * Every game thread's native stack is in one region at a fixed address (STACK_BASE), so a snapshot
++ * (snapshot.c) can copy the stacks and put them back in another run of the game: the frames on them
++ * point into the program and into each other. Slot i of the ARM9 / ARM7 belongs to threads[i] of
++ * that CPU; the ARM9's slot 0 is its first thread (the game's main). If the fixed address is taken
++ * (a second copy of the game in this process, a session's other consoles) the region goes anywhere
++ * and snapshots are off. */
++#define STACK_BASE   0x0000000600000000ull
++static uint8_t* g_stacks; static size_t g_stacks_size; static int g_stacks_fixed;
++static size_t slot_off(int arm7, int i) {
++    size_t a9 = ARM9_MAIN_STACK + (size_t)(MAX_THREADS - 1) * THREAD_STACK;
++    if (!arm7) return i == 0 ? 0 : ARM9_MAIN_STACK + (size_t)(i - 1) * THREAD_STACK;
++    return a9 + (size_t)i * THREAD_STACK;
++}
++static void stacks_reserve(void) {
++    if (g_stacks) return;
++    g_stacks_size = slot_off(1, MAX_THREADS);
++#ifdef _WIN32
++    /* the window's console at STACK_BASE; a session's hidden console k (a copy of dqixcore.dll) 512 MB per console above it */
++    uintptr_t base = (uintptr_t)STACK_BASE;
++    if (rt_hosted()) { const char* k = getenv("DQIX_CONSOLE"); base += (uintptr_t)(1 + (k ? atoi(k) : 0)) * 0x20000000u; }
++    g_stacks = VirtualAlloc((void*)base, g_stacks_size, MEM_RESERVE, PAGE_READWRITE);
++    g_stacks_fixed = g_stacks != NULL;
++    if (!g_stacks) g_stacks = VirtualAlloc(NULL, g_stacks_size, MEM_RESERVE, PAGE_READWRITE);
++#else
++    g_stacks = malloc(g_stacks_size);
++#endif
++    if (!g_stacks) rt_fatal("no memory for the game threads' stacks\n");
++}
++/* the memory of slot i (committed on first use) */
++static void* stack_of(int arm7, int i, size_t* size) {
++    stacks_reserve();
++    *size = !arm7 && i == 0 ? ARM9_MAIN_STACK : THREAD_STACK;
++    uint8_t* p = g_stacks + slot_off(arm7, i);
++#ifdef _WIN32
++    if (!VirtualAlloc(p, *size, MEM_COMMIT, PAGE_READWRITE)) rt_fatal("no memory for a game thread's stack\n");
++#endif
++    return p;
++}
++static int slot_index(ThreadSys* ts, Thread* t) { return (int)(t - ts->threads); }
++static void coro_create_slot(ThreadSys* ts, Thread* t, void (*fn)(void)) {
++    size_t size; void* lo = stack_of(ts == &g_ts7, slot_index(ts, t), &size);
++    coro_create_on(&t->co, fn, lo, size);
++}
++int threads_stacks(uint8_t** base, size_t* size) { stacks_reserve(); *base = g_stacks; *size = g_stacks_size; return g_stacks_fixed; }
++
+ static Thread* find(ThreadSys* ts, uint32_t ctx) {
+     for (int i = 0; i < MAX_THREADS; i++) if (ts->threads[i].alive && ts->threads[i].ctx == ctx) return &ts->threads[i];
+     return NULL;
+@@ -74,8 +125,26 @@
+     }
+     g_c9.threads = &g_ts9;
+     g_c7.threads = &g_ts7;
+-    g_ts9.cur = alloc_thread(&g_ts9, 0);           /* the host's main stack runs the ARM9 */
+-    coro_init_main(&g_ts9.cur->co);
++    g_ts9.cur = alloc_thread(&g_ts9, 0);           /* slot 0: the ARM9's first thread (threads_run_arm9) */
++}
++
++/* The ARM9 runs the game on its own stack (slot 0), not the program's: the program's stack has
++ * the window's code under the game, which a snapshot must not copy. */
++static Coro g_host_co;                             /* the program's own stack, while the ARM9 runs */
++static uint32_t g_arm9_entry;
++static void arm9_main(void) {
++    dispatch_call(&g_arm9, g_arm9_entry, 0);
++    LOG_WARN("the game's entry function returned\n");
++    coro_switch(&g_ts9.threads[0].co, &g_host_co);
++}
++static int g_arm9_started;
++void threads_run_arm9(uint32_t entry) {
++    g_arm9_entry = entry;
++    coro_init_main(&g_host_co);
++    coro_create_slot(&g_ts9, g_ts9.cur, arm9_main);
++    g_arm9_started = 1;
++    snapshot_boot();                               /* DQIX_SNAPSHOT_LOAD: everything as it was, and the thread that took it continues */
++    coro_switch(&g_host_co, &g_ts9.cur->co);
+ }
+ 
+ /* Priority of the ARM9 thread running now (OSThread +0x70; 0 = highest, 32 = idle). */
+@@ -175,7 +244,7 @@
+         n.cpsr_ctl = cpsr & 0x07FFFFFF & ~0x20u;
+         n.bank_r13[3] = b->r32(ctx + 0x44);
+         t->start_pc = (resume - 4) | ((cpsr >> 5) & 1);
+-        coro_create(&t->co, thread_entry, THREAD_STACK);
++        coro_create_slot(ts, t, thread_entry);
+         ts->cur = t;
+         *k->cpu = n;
+         g_starting = ts;
+@@ -284,7 +353,7 @@
+ void threads_start_arm7(uint32_t entry) {
+     g_arm7_entry = entry;
+     g_ts7.cur = alloc_thread(&g_ts7, 0);
+-    coro_create(&g_ts7.cur->co, arm7_main, THREAD_STACK);
++    coro_create_slot(&g_ts7, g_ts7.cur, arm7_main);
+ }
+ 
+ void arm7_run(void) {
+@@ -302,3 +371,38 @@
+     irq_service(&g_arm7);
+ }
+ uint32_t threads_cur_ctx9(void) { return g_ts9.cur ? g_ts9.cur->ctx : 0; }
++
++/* snapshot.c: this run's own, left as it is when a snapshot is loaded */
++void snapshot_keep(void* p, size_t n);
++void threads_snapshot_keeps(void) {
++    snapshot_keep(&g_host_co, sizeof g_host_co);
++    snapshot_keep(&g_stacks, sizeof g_stacks); snapshot_keep(&g_stacks_size, sizeof g_stacks_size); snapshot_keep(&g_stacks_fixed, sizeof g_stacks_fixed);
++}
++/* every live game thread's stack, from where it was switched out to its top */
++int threads_stack_regions(void** lo, size_t* len, int max) {
++    int n = 0;
++    for (int arm7 = 0; arm7 < 2; arm7++) {
++        ThreadSys* ts = arm7 ? &g_ts7 : &g_ts9;
++        for (int i = 0; i < MAX_THREADS; i++) {
++            Thread* t = &ts->threads[i];
++            if (!t->alive) continue;
++            size_t size = !arm7 && i == 0 ? ARM9_MAIN_STACK : THREAD_STACK;
++            uint8_t* bottom = g_stacks + slot_off(arm7, i); uint8_t* top = bottom + size;
++            uint8_t* sp = (uint8_t*)t->co.sp;
++            if (!sp) continue;                              /* (the ARM9's first thread before it ran) */
++            if (sp < bottom || sp >= top || n >= max) return -1;
++            lo[n] = sp; len[n] = (size_t)(top - sp); n++;
++        }
++    }
++    return n;
++}
++int threads_on_arm9_thread(void) { return g_arm9_started && !g_in_arm7 && g_ts9.cur; }
++Coro* threads_current_arm9_coro(void) { return &g_ts9.cur->co; }
++void threads_after_snapshot_load(void) { g_in_arm7 = 0; }
++/* after a snapshot's threads came back: every live thread's whole stack is usable (only the used part was in the file) */
++void threads_commit_live_stacks(void) {
++    for (int arm7 = 0; arm7 < 2; arm7++) {
++        ThreadSys* ts = arm7 ? &g_ts7 : &g_ts9;
++        for (int i = 0; i < MAX_THREADS; i++) if (ts->threads[i].alive) { size_t n; (void)stack_of(arm7, i, &n); }
++    }
++}

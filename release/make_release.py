@@ -56,9 +56,10 @@ INCLUDE = [
     ("mods/system/fonts", "mods/system/fonts"),
     ("mods/system/lang/editor.tsv", "mods/system/lang/editor.tsv"),
     ("mods/system/src", "mods/system/src"),
+    ("mods/system/legacy-fix", "mods/system/legacy-fix"),     # the old fix's patches: remove_mpfix.py takes it out of old game folders
 ]
 # the tools "Apply.bat" runs
-TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "editor_host.py", "make_ar_list.py",
+TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "editor_host.py", "make_ar_list.py", "remove_mpfix.py",
          "put_in.sh", "r4_to_text.py", "repatch.py", "rom_text.py"]
 
 CRLF_EXT = (".bat", ".ps1")
