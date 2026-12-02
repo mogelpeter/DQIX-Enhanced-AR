@@ -163,6 +163,22 @@ static void* upd_thread(void* arg) {
     ask_later(ASK_UPDATE, msg, tag);
     return NULL;
 }
+/* Cheats > Update automatically after each start: mods/system/auto-update.txt holds 1 (here only the setting; the install itself
+ * runs on Windows, on Linux the update is asked for as usual) */
+int mod_update_auto(void) {
+    char path[MAX_PATH * 2 + 64]; int on = 0;
+    ready(); if (!g_root[0]) return 0;
+    snprintf(path, sizeof path, "%s/mods/system/auto-update.txt", g_root);
+    FILE* f = fopen(path, "r"); if (f) { on = fgetc(f) == '1'; fclose(f); }
+    return on;
+}
+int mod_update_auto_toggle(void) {
+    char path[MAX_PATH * 2 + 64]; int on = !mod_update_auto();
+    if (!g_root[0]) return 0;
+    snprintf(path, sizeof path, "%s/mods/system/auto-update.txt", g_root);
+    FILE* f = fopen(path, "w"); if (f) { fprintf(f, "%d\n", on); fclose(f); }
+    return on;
+}
 void mod_update_check(void) {
     ready();
     if (g_root[0]) thread_start(upd_thread, (void*)1);

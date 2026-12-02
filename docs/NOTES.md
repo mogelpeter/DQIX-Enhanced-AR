@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-02 (94)  Fix applied over an older fix no longer duplicates lines; newest save wins; Update automatically
+- **Build failure "redeclaration of enumerator MI_AUTOSAVE"** (a friend updating 1.0.27 -> 1.0.28): the installer put the new patch on top of the older one already in the game; GNU patch's fuzz accepted it again, so the same lines were in two or three times. optimize-multiplayer.ps1 now works on a copy per file: every known version of the fix (`multiplayer-fix/legacy/*.patch` + the current one) is taken out (repeated, so copies from earlier runs go too), the current one is put in, and only if each line it adds is then in exactly once does the real file get the result. Otherwise the file stays as it was and the script says so. A game that already has the current fix is not rewritten (no rebuild). Checked in a scratch folder: v1.0.28 -> new fix = only the autosave offer changes; a game where v1.0.27's pieces were forced in again (2 x MI_AUTOSAVE) is healed to the byte-identical result; BUILD of the live folder PASS.
+- **Autosave vs. save:** at start the autosave is offered only when it is newer than the save file (a save in a church or from the save editor after it wins and the game starts from that save); of the two autosave files the newer is offered; the box shows date, time and the snapshot's frame.
+- **Cheats > Update automatically after each start** (9369, `mods\systemuto-update.txt`): a newer release found at the start is installed without asking (Update.bat -Auto: download, multiplayer fix, cheats, build, start again).
+- Not done: the exact place (map name) in the autosave box - the current map's RAM address is not found yet (020F37D0 etc. held the map of the last save/start, not proven to follow the player); autosave as a real church save in a session (see the answer to the request).
+- `test static` fails on HEAD already (test_runtime_patch: older Reconnect in session.c; test_repatch: relaxed places); not caused by this change.
+
 ## 2026-12-02 (93)  The multiplayer fix can't break a build any more; it updates by itself; save editor and autosaves
 
 - Bug report from a player: after the game's own update the build stopped with `runtime/coro_win64.c: 'Coro' has no member named 'sp'`. The update had replaced `coro.h` and left the fix's own `coro_win64.c` / `snapshot.c` lying around. Those files now compile to nothing unless the fix's own `coro.h` (it defines `DQIX_CORO_OWN`) and `nds.h` (`DQIX_MPFIX`) are there. They also moved out of the patch into `multiplayer-fix/files/runtime/`, which is copied in whenever a file differs; the patch only holds changes to the game author's files and is applied file by file.

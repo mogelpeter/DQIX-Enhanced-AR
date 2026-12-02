@@ -102,6 +102,7 @@ MENU_PATCHED = MENU_BEGIN + """\
     sep(cheats);
     item(cheats, 9361, L"&What is this?");
     item(cheats, 9368, L"Check for &update...");          /* 9368: handled in frontend_sdl.c, mod_cheatwin.c */
+    { int mod_update_auto(void); item(cheats, 9369, L"Update &automatically after each start"); CheckMenuItem(cheats, 9369, MF_BYCOMMAND | (mod_update_auto() ? MF_CHECKED : MF_UNCHECKED)); }   /* 9369: mod_cheatwin.c */
 """ + MENU_ORIGINAL + END
 
 # Newer versions of the game (v34 on) build the menu bar from a table (runtime/menu_items.c): there is no "Help" line to put
@@ -121,6 +122,7 @@ MENU2_PATCHED = MENU2_BEGIN + """\
         sep(cheats);
         item(cheats, 9361, L"&What is this?");
         item(cheats, 9368, L"Check for &update...");       /* 9368: handled in frontend_sdl.c, mod_cheatwin.c */
+        { int mod_update_auto(void); item(cheats, 9369, L"Update &automatically after each start"); CheckMenuItem(cheats, 9369, MF_BYCOMMAND | (mod_update_auto() ? MF_CHECKED : MF_UNCHECKED)); }   /* 9369: mod_cheatwin.c */
         int n = GetMenuItemCount(g_bar), at = n; wchar_t t[32];
         if (n > 0 && GetMenuStringW(g_bar, (UINT)(n - 1), t, 32, MF_BYPOSITION) && !lstrcmpW(t, L"&Help")) at = n - 1;
         InsertMenuW(g_bar, (UINT)at, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)cheats, L"&Cheats");
@@ -133,6 +135,7 @@ ACT_ORIGINAL = """\
 """
 ACT_PATCHED = ACT_BEGIN + r"""
     case 9368: { void mod_update_check(void); mod_update_check(); break; }
+    case 9369: { int mod_update_auto_toggle(void); int on = mod_update_auto_toggle(); menu_check(9369, on); notice(on ? "The cheats update themselves after each start" : "No automatic update of the cheats"); break; }
     case 9360: case 9361: case 9362: case 9363: case 9367: {
         void mod_cheatwin_show(void);
         void mod_battle_show(void);
@@ -265,6 +268,7 @@ ITEMS_PATCHED = ITEMS_BEGIN + """\
         SEP,
         IT(9361, "&What is this?", NULL),
         IT(9368, "Check for &update...", NULL),
+        IT(9369, "Update &automatically after each start", NULL),
     END,
 #endif
 """ + ITEMS_ORIGINAL + END

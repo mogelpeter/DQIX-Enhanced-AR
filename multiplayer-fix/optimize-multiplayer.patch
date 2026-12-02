@@ -417,7 +417,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      menu_check(MI_COUNT_ME, g_count_me);
      menu_check(MI_TURBO, g_turbo);
      menu_check(MI_DLC, g_opt.dlc);
-@@ -2738,6 +2758,116 @@
+@@ -2738,6 +2758,123 @@
      if (v) setenv(k, v, 1); else unsetenv(k);
  #endif
  }
@@ -485,22 +485,29 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
 +    notice("The save editor opens the save from the autosave");
 +#endif
 +}
++#include <sys/stat.h>
++/* The newest of the two wins: at start the autosave is offered only when it is newer than the save file (a save in a church,
++ * or from the save editor, after the autosave is the newer one: the game then starts from that save as usual). Of the
++ * autosaves the newer one is offered. */
 +static void autosave_offer(void) {
 +    if (!g_win || session_requested() || getenv("DQIX_SNAPSHOT_LOAD") || !autosave_enabled()) return;
 +    const char* files[2] = { AUTOSAVE_FILE, AUTOSAVE_FILE ".prev" };
++    long best = 0; uint64_t bframe = 0; int bi = -1;
 +    for (int i = 0; i < 2; i++) {
 +        long when; uint64_t frame;
-+        if (!snapshot_probe(files[i], &when, &frame)) continue;
-+        time_t t = (time_t)when; struct tm* tm = localtime(&t);
-+        char text[400];
-+        snprintf(text, sizeof text, "Continue from the autosave of %02d.%02d.%04d %02d:%02d?\n\n"
-+                 "Everything comes back as it was then: where you were, your party, your progress. Your save file is copied to "
-+                 "the backups folder first.", tm ? tm->tm_mday : 0, tm ? tm->tm_mon + 1 : 0, tm ? tm->tm_year + 1900 : 0,
-+                 tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0);
-+        const char* b[2] = { "Continue from autosave", "Start normally" };
-+        if (choose("Autosave", text, b, 2, 0, 1) == 0) env_set("DQIX_SNAPSHOT_LOAD", files[i]);
-+        return;
++        if (snapshot_probe(files[i], &when, &frame) && when >= best) { best = when; bframe = frame; bi = i; }
 +    }
++    if (bi < 0) return;
++    struct stat st; const char* sp = backup_path();
++    if (sp && sp[0] && stat(sp, &st) == 0 && (long)st.st_mtime > best) return;      /* the save file is newer than every autosave */
++    time_t t = (time_t)best; struct tm* tm = localtime(&t);
++    char text[500];
++    snprintf(text, sizeof text, "Continue from the autosave of %02d.%02d.%04d %02d:%02d (game time frame %llu)?\n\n"
++             "It is newer than your last save. Everything comes back as it was then: where you were, your party, your progress. "
++             "Your save file is copied to the backups folder first.", tm ? tm->tm_mday : 0, tm ? tm->tm_mon + 1 : 0,
++             tm ? tm->tm_year + 1900 : 0, tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0, (unsigned long long)bframe);
++    const char* b[2] = { "Continue from autosave", "Start normally" };
++    if (choose("Autosave", text, b, 2, 0, 1) == 0) env_set("DQIX_SNAPSHOT_LOAD", files[bi]);
 +}
 +
 +/* A session lost a player (a friend's game closed, the connection broke): offer to start again with the same address or

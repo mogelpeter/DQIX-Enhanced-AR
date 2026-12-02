@@ -232,6 +232,24 @@ static void upd_run(void) {                                   /* the game closes
     ExitProcess(0);
 }
 
+/* Cheats > Update automatically after each start: mods\systemuto-update.txt holds 1. When on, a newer release found at the start is
+ * installed without asking (the game closes, Update.bat -Auto downloads it, applies the game's patches in the right order - the
+ * multiplayer fix, then the cheats - rebuilds, and starts the game again). */
+static int upd_auto_get(void) {
+    char path[MAX_PATH * 2 + 64]; int on = 0;
+    snprintf(path, sizeof path, "%s\\mods\\system\\auto-update.txt", g_root);
+    FILE* f = fopen(path, "r"); if (f) { on = fgetc(f) == '1'; fclose(f); }
+    return on;
+}
+int mod_update_auto(void) { load_catalog(); return g_root[0] ? upd_auto_get() : 0; }
+int mod_update_auto_toggle(void) {
+    load_catalog(); if (!g_root[0]) return 0;
+    char path[MAX_PATH * 2 + 64]; int on = !upd_auto_get();
+    snprintf(path, sizeof path, "%s\\mods\\system\\auto-update.txt", g_root);
+    FILE* f = fopen(path, "w"); if (f) { fprintf(f, "%d\n", on); fclose(f); }
+    return on;
+}
+
 static DWORD WINAPI upd_thread(LPVOID u) {
     int manual = u != NULL;                                    /* Cheats > Check for update: always answers, ignores "turned down" */
     int test = getenv("DQIX_AR_UPDATE_TEST") != NULL;
@@ -253,6 +271,7 @@ static DWORD WINAPI upd_thread(LPVOID u) {
     }
     snprintf(path, sizeof path, "%s\\mods\\system\\update-declined.txt", g_root);
     if (!manual && (f = fopen(path, "r")) != NULL) { if (fgets(no, sizeof no, f)) { char* e = strpbrk(no, "\r\n"); if (e) *e = 0; } fclose(f); }
+    if (!manual && !test && upd_auto_get()) { upd_run(); return 0; }   /* Cheats > Update automatically: no question */
     if (!strcmp(no, tag)) return 0;                            /* turned down once: not asked again for this version */
     if (test) { fprintf(stderr, "update: %s is available (installed %s)\n", tag, have); fflush(stderr); return 0; }
     wchar_t msg[600], wt[32], wh[32];

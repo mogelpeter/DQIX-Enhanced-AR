@@ -97,24 +97,76 @@ if (-not (Test-Path $patchFile)) {
         $tmp = Join-Path ([IO.Path]::GetTempPath()) ("dqix-mpfix-" + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory $tmp | Out-Null
         $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'     # (tools writing to stderr must not stop the script)
-        # 0 = in already, 1 = put in now, -1 = doesn't fit
-        function Apply-Piece($dir, $piecePath) {
+        # Every version of the fix that ever went out (legacy\*.patch) plus this one, per file: an older version that is in
+        # the game is taken out first, so a new version is never put in on top of an old one (that made the same lines
+        # appear twice and the build fail with "redeclaration of enumerator").
+        $known = @{}
+        $srcs = @($patchFile) + @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'legacy') -Filter *.patch -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+        foreach ($sf in $srcs) {
+            foreach ($pc in @([regex]::Split([IO.File]::ReadAllText($sf), '(?m)^(?=diff -ruN )') | Where-Object { $_ -match '^diff -ruN ' })) {
+                if ($pc -match '(?m)^\+\+\+ b/(\S+)') { $k0 = $Matches[1]; if (-not $known.ContainsKey($k0)) { $known[$k0] = @() }; $known[$k0] += $pc }
+            }
+        }
+        function Line-Counts($path) {     # distinctive lines (30+ characters, trimmed) of a file -> how often each is there
+            $h = @{}
+            if (Test-Path -LiteralPath $path) { foreach ($l in [IO.File]::ReadAllLines($path)) { $t = $l.Trim(); if ($t.Length -ge 30) { $h[$t] = 1 + [int]$h[$t] } } }
+            return $h
+        }
+        function Piece-Marks($piece) {    # the lines only this piece adds -> how often it adds each
+            $add = @{}; $other = @{}
+            foreach ($l in ($piece -split "`n")) {
+                $l = $l.TrimEnd("`r")
+                if ($l -match '^(\+\+\+|---) [ab]/' -or $l.Length -lt 1) { continue }
+                $t = $l.Substring(1).Trim(); if ($t.Length -lt 30) { continue }
+                if ($l[0] -eq '+') { $add[$t] = 1 + [int]$add[$t] } elseif ($l[0] -eq ' ' -or $l[0] -eq '-') { $other[$t] = 1 }
+            }
+            foreach ($t in @($add.Keys)) { if ($other.ContainsKey($t)) { $add.Remove($t) } }
+            return $add
+        }
+        function Try-Patch($dir, $pp, [switch]$Reverse) {     # $true when it was applied (git apply, else GNU patch with a little fuzz)
             Push-Location $dir
             try {
+                $r = @(); if ($Reverse) { $r = @('-R') }
                 if ($git) {
-                    & git apply --check -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null
-                    if ($LASTEXITCODE -eq 0) { & git apply -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null; if ($LASTEXITCODE -eq 0) { return 1 } }
-                    & git apply --check -R -p1 --whitespace=nowarn --ignore-whitespace $piecePath *> $null
-                    if ($LASTEXITCODE -eq 0) { return 0 }
+                    & git apply --check @r -p1 --whitespace=nowarn --ignore-whitespace $pp *> $null
+                    if ($LASTEXITCODE -eq 0) { & git apply @r -p1 --whitespace=nowarn --ignore-whitespace $pp *> $null; if ($LASTEXITCODE -eq 0) { return $true } }
                 }
                 if ($gnu) {
-                    & $gnu -p1 -R -F0 -l -f --dry-run -i $piecePath *> $null
-                    if ($LASTEXITCODE -eq 0) { return 0 }
-                    & $gnu -p1 -F3 -l -N --dry-run -i $piecePath *> $null
-                    if ($LASTEXITCODE -eq 0) { & $gnu -p1 -F3 -l -N --no-backup-if-mismatch -i $piecePath *> $null; if ($LASTEXITCODE -eq 0) { return 1 } }
+                    if ($Reverse) { & $gnu -p1 -R -F3 -l -f --dry-run -i $pp *> $null } else { & $gnu -p1 -F3 -l -N --dry-run -i $pp *> $null }
+                    if ($LASTEXITCODE -eq 0) {
+                        if ($Reverse) { & $gnu -p1 -R -F3 -l -f --no-backup-if-mismatch -i $pp *> $null } else { & $gnu -p1 -F3 -l -N --no-backup-if-mismatch -i $pp *> $null }
+                        if ($LASTEXITCODE -eq 0) { return $true }
+                    }
                 }
-                return -1
+                return $false
             } finally { Pop-Location }
+        }
+        # 0 = in already (exactly once), 1 = put in now, -1 = doesn't fit (the file is left as it was).
+        # Works on a copy: every version of the fix that is in (also copies of it) is taken out, this version is put in, and
+        # only if each line it adds is then in exactly once more than without it does the real file get the result.
+        function Fix-File($dir, $rel, $piece) {
+            $f = Join-Path $dir $rel.Replace('/', '\')
+            if (-not (Test-Path -LiteralPath $f)) { return -1 }
+            $marks = Piece-Marks $piece
+            $w = Join-Path $tmp ("w" + [guid]::NewGuid().ToString('N')); $wf = Join-Path $w $rel.Replace('/', '\')
+            New-Item -ItemType Directory -Path (Split-Path -Parent $wf) -Force | Out-Null
+            Copy-Item -LiteralPath $f -Destination $wf
+            for ($round = 0; $round -lt 8; $round++) {
+                $did = $false
+                foreach ($kp in @($known[$rel] | Where-Object { $_ })) {
+                    $kf = Join-Path $tmp ("k" + [guid]::NewGuid().ToString('N') + ".patch"); [IO.File]::WriteAllText($kf, $kp)
+                    if (Try-Patch $w $kf -Reverse) { $did = $true }
+                }
+                if (-not $did) { break }
+            }
+            $base = Line-Counts $wf
+            $pp = Join-Path $tmp ("c" + [guid]::NewGuid().ToString('N') + ".patch"); [IO.File]::WriteAllText($pp, $piece)
+            if (-not (Try-Patch $w $pp)) { return -1 }
+            $after = Line-Counts $wf
+            foreach ($k in $marks.Keys) { if ([int]$after[$k] -ne [int]$base[$k] + [int]$marks[$k]) { Write-Host "       ${rel}: the fix doesn't fit cleanly here, left unchanged" -ForegroundColor Yellow; return -1 } }
+            if (@(Compare-Object ([IO.File]::ReadAllBytes($wf)) ([IO.File]::ReadAllBytes($f))).Count -eq 0) { return 0 }
+            Copy-Item -LiteralPath $wf -Destination $f -Force
+            return 1
         }
         try {
             $put = 0; $bad = @(); $i = 0
@@ -122,16 +174,14 @@ if (-not (Test-Path $patchFile)) {
                 $i++
                 if ($piece -notmatch '(?m)^\+\+\+ b/(\S+)') { continue }
                 $rel = $Matches[1]
-                $pp = Join-Path $tmp "piece$i.patch"
-                [IO.File]::WriteAllText($pp, $piece)
-                $r = Apply-Piece $Root $pp
+                $r = Fix-File $Root $rel $piece
                 if ($r -eq 1) { $put++; Write-Host "       patched $rel" } elseif ($r -lt 0) { $bad += $rel }
                 # the cheats' kept copy of this file (Apply.bat makes the file anew from it): the fix goes in there too
                 $keep = Join-Path $Root ("mods\system\bin\pristine\" + (Split-Path $rel -Leaf))
                 if ($rel -like 'runtime/*' -and (Test-Path $keep) -and (Select-String -Path (Join-Path $Root $rel.Replace('/', '\')) -Pattern '>>> mods:' -SimpleMatch -Quiet)) {
                     $kd = Join-Path $tmp "keep$i"; New-Item -ItemType Directory (Join-Path $kd 'runtime') -Force | Out-Null
                     Copy-Item $keep (Join-Path $kd $rel.Replace('/', '\'))
-                    $kr = Apply-Piece $kd $pp
+                    $kr = Fix-File $kd $rel $piece
                     if ($kr -eq 1) { Copy-Item (Join-Path $kd $rel.Replace('/', '\')) $keep -Force }
                     elseif ($kr -lt 0) { Write-Host "[warn] the cheats' kept copy of $rel doesn't take the fix: after the cheats' Apply.bat run this again" -ForegroundColor Yellow }
                 }
