@@ -361,17 +361,17 @@ diff -ruN a/runtime/dispatch.c b/runtime/dispatch.c
 +    for (int i = 0; i < 64; i++) snapshot_keep(&g_ovl[i].img, sizeof g_ovl[i].img);
 +}
 diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
---- a/runtime/frontend_sdl.c	2026-12-01 21:48:20.238687800 +0100
-+++ b/runtime/frontend_sdl.c	2026-12-02 01:47:23.167525900 +0100
+--- a/runtime/frontend_sdl.c	2026-12-01 21:48:20.000000000 +0100
++++ b/runtime/frontend_sdl.c	2026-12-02 15:00:00.000000000 +0100
 @@ -33,6 +33,7 @@
  #endif
  #include "nds.h"
  #include "relay.h"
 +#include "snapshot.h"
  #include "chat.h"
+ #include "saveslots.h"
  #include "frontend.h"
- #include "gl_render.h"
-@@ -637,6 +638,13 @@
+@@ -638,6 +639,13 @@
  static char g_player_name[32] = "";              /* sessions: what friends see */
  static int g_session_port = SESSION_PORT;
  static int g_update_auto = 1;                    /* look for a new stable version at start */
@@ -385,7 +385,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
  /* ---------------------------------------------------------------- the daily player count
   * (Help > Count me...; README "The player count"): once a day the relay counts this game.
   * Sent: the version, the system, the game's region, and the day and number the relay gave
-@@ -735,6 +743,7 @@
+@@ -736,6 +744,7 @@
          }
          if (!strcmp(key, "settings_version")) { from_v351 = 1; snprintf(from_ver, sizeof from_ver, "%s", val); continue; }
          if (!strcmp(key, "update_check")) { g_update_auto = atoi(val) != 0; continue; }
@@ -393,7 +393,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
          if (!strcmp(key, "player_count")) { g_count_me = atoi(val) != 0; continue; }
          if (!strcmp(key, "player_count_day")) { snprintf(g_count_day, sizeof g_count_day, "%s", val); continue; }
          if (!strcmp(key, "player_count_number")) { snprintf(g_count_id, sizeof g_count_id, "%s", val); continue; }
-@@ -917,6 +926,7 @@
+@@ -918,6 +927,7 @@
      fprintf(f, "player_name = %s\n", g_player_name);
      fprintf(f, "# updates: look for a new stable version when the game starts (Help menu); a version not to offer again\n");
      fprintf(f, "update_check = %d\n", g_update_auto);
@@ -401,7 +401,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      fprintf(f, "# the daily player count (anonymous: the version, the system, the game's region; README, The player count): 0 = off\n");
      fprintf(f, "player_count = %d\n", g_count_me);
      fprintf(f, "player_count_day = %s\nplayer_count_number = %s\n", g_count_day, g_count_id);
-@@ -1197,10 +1207,13 @@
+@@ -1198,10 +1208,13 @@
          for (int i = 0; i < N_DRAWN; i++) names[i] = SHELLS[i].name;
          for (int i = 0; i < g_nskins; i++) names[N_DRAWN + i] = g_skins[i].name;
          menu_init(g_win, names, N_SHELLS);
@@ -415,7 +415,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
          if (g_update_auto && !session_requested() && update_project_dir()) update_check_async();
          player_count_start();
          update_actual();
-@@ -2277,6 +2290,12 @@
+@@ -2307,6 +2320,12 @@
          for (int i = 0; i < 4; i++) v.chat[i] = (float)r[i];
          if (g_report_shot_dir[0] && !strcmp(g_report_shot_file, "window.png")) v.chat[2] = 0;   /* a bug report's window.png: never the chat */
      }
@@ -428,7 +428,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      gl_present(&v);
      window_shot_hook(w, h, 0);
      if (g_report_shot_dir[0]) report_window_shot(w, h);          /* tests: DQIX_WINSHOTS */
-@@ -2367,6 +2386,7 @@
+@@ -2397,6 +2416,7 @@
      int wide = g_wide && g_gl && !g_side_by_side;
      menu_check(MI_PAUSE, g_paused);
      menu_check(MI_UPDATE_AUTO, g_update_auto);
@@ -436,7 +436,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      menu_check(MI_COUNT_ME, g_count_me);
      menu_check(MI_TURBO, g_turbo);
      menu_check(MI_DLC, g_opt.dlc);
-@@ -2738,6 +2758,123 @@
+@@ -2768,6 +2788,124 @@
      if (v) setenv(k, v, 1); else unsetenv(k);
  #endif
  }
@@ -520,11 +520,12 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
 +    struct stat st; const char* sp = backup_path();
 +    if (sp && sp[0] && stat(sp, &st) == 0 && (long)st.st_mtime > best) return;      /* the save file is newer than every autosave */
 +    time_t t = (time_t)best; struct tm* tm = localtime(&t);
-+    char text[500];
-+    snprintf(text, sizeof text, "Continue from the autosave of %02d.%02d.%04d %02d:%02d (game time frame %llu)?\n\n"
++    char text[560], place[80] = "", code[40];
++    { int realsave_place(long when, char* out, size_t cap); if (realsave_place(best, code, sizeof code)) snprintf(place, sizeof place, ", place %s", code); }
++    snprintf(text, sizeof text, "Continue from the autosave of %02d.%02d.%04d %02d:%02d (game time frame %llu%s)?\n\n"
 +             "It is newer than your last save. Everything comes back as it was then: where you were, your party, your progress. "
 +             "Your save file is copied to the backups folder first.", tm ? tm->tm_mday : 0, tm ? tm->tm_mon + 1 : 0,
-+             tm ? tm->tm_year + 1900 : 0, tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0, (unsigned long long)bframe);
++             tm ? tm->tm_year + 1900 : 0, tm ? tm->tm_hour : 0, tm ? tm->tm_min : 0, (unsigned long long)bframe, place);
 +    const char* b[2] = { "Continue from autosave", "Start normally" };
 +    if (choose("Autosave", text, b, 2, 0, 1) == 0) env_set("DQIX_SNAPSHOT_LOAD", files[bi]);
 +}
@@ -560,7 +561,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
  /* before playing with strangers: the save as it is now, kept in backups/ */
  static void room_backup(void) {
  #ifdef _WIN32
-@@ -3144,6 +3274,7 @@
+@@ -3173,6 +3311,7 @@
      save_backup_copy(kept, sizeof kept);
      if (!kept[0]) { info_box(SDL_MESSAGEBOX_ERROR, "Import a save", "Your current save couldn't be copied to save-backups, so nothing was changed.", g_win); return; }
      backup_replace(buf, size);
@@ -568,7 +569,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      restart_with(NULL);
  }
  
-@@ -3860,6 +3991,8 @@
+@@ -4033,6 +4172,8 @@
      case MI_UPDATE: update_menu(); break;
      /* <<< mods */
      case MI_UPDATE_AUTO: g_update_auto = !g_update_auto; settings_save(); break;
@@ -577,7 +578,7 @@ diff -ruN a/runtime/frontend_sdl.c b/runtime/frontend_sdl.c
      case MI_COUNT_ME:
          g_count_me = !g_count_me;
          if (!g_count_me) g_count_day[0] = g_count_id[0] = 0;   /* (off: the number is forgotten too) */
-@@ -4168,6 +4301,7 @@
+@@ -4344,6 +4485,7 @@
          const char* cm = cheats_frame();                       /* the cheats that work every frame; the enemies' HP, if chosen */
          if (cm && g_win) notice("%s", cm);
      }

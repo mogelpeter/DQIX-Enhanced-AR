@@ -39,6 +39,7 @@ int threads_on_arm9_thread(void);
 #define IOBUF_PTR 0x02108E00u   /* the job points this at the buffer while the serialiser runs */
 #define SIZE 0x6FE4u
 
+static void note_place(void);
 static int g_want, g_wrote, g_ok_count;
 static uint64_t g_want_frame;
 static char g_snap[600];
@@ -115,10 +116,29 @@ void realsave_hook(Cpu* c) {
     if (!(off && !strcmp(off, "0")) && g_scene_map[0] != 'B' && !(g_scene_movie[0] && g_frame - g_scene_movie_frame < 600) && known_game()) ok = do_save(c);
     if (ok) { g_wrote = 1; g_ok_count++; }
     fprintf(stderr, "[REALSAVE] frame %llu: %s\n", (unsigned long long)g_frame, ok ? "real save written" : "not possible now (snapshot only)");
-    if (g_snap[0]) snapshot_request(g_snap);
+    if (g_snap[0]) { note_place(); snapshot_request(g_snap); }
+}
+
+/* where the autosave was taken: autosave.map keeps "<time> <map code>" for the last few (the dialog at start shows it) */
+static void note_place(void) {
+    char keep[8][64]; int n = 0;
+    FILE* f = fopen("autosave.map", "r");
+    if (f) { char l[64]; while (n < 7 && fgets(l, sizeof l, f)) snprintf(keep[n++], 64, "%s", l); fclose(f); }
+    f = fopen("autosave.map", "w");
+    if (!f) return;
+    for (int i = n > 6 ? n - 6 : 0; i < n; i++) fputs(keep[i], f);
+    fprintf(f, "%ld %s%c", (long)time(NULL), g_scene_map[0] ? g_scene_map : "-", 10);
+    fclose(f);
+}
+int realsave_place(long when, char* out, size_t cap) {      /* the map code noted nearest to this time (within 10 s) */
+    FILE* f = fopen("autosave.map", "r"); if (!f) return 0;
+    char l[64], code[40]; long t, bestd = 11; int got = 0;
+    while (fgets(l, sizeof l, f)) if (sscanf(l, "%ld %39s", &t, code) == 2) { long d = t > when ? t - when : when - t; if (d < bestd) { bestd = d; snprintf(out, cap, "%s", code); got = 1; } }
+    fclose(f);
+    return got && strcmp(out, "-") != 0;
 }
 
 /* every frame (the autosave's own bookkeeping): if the hook never got a safe frame, the snapshot is taken anyway */
 void realsave_tick(void) {
-    if (g_want && g_frame > g_want_frame + 600) { g_want = 0; if (g_snap[0]) snapshot_request(g_snap); }
+    if (g_want && g_frame > g_want_frame + 600) { g_want = 0; if (g_snap[0]) { note_place(); snapshot_request(g_snap); } }
 }
