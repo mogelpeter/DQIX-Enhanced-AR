@@ -103,8 +103,8 @@ diff -ruN a/runtime/air.c b/runtime/air.c
 +    return 1;
 +}
 diff -ruN a/runtime/card.c b/runtime/card.c
---- a/runtime/card.c	2026-12-01 21:48:20.220475200 +0100
-+++ b/runtime/card.c	2026-12-02 01:47:23.104077700 +0100
+--- a/runtime/card.c	2026-12-01 21:48:20.000000000 +0100
++++ b/runtime/card.c	2026-12-02 15:00:00.000000000 +0100
 @@ -3,6 +3,14 @@
  #include <stdio.h>
  #include <stdlib.h>
@@ -120,16 +120,17 @@ diff -ruN a/runtime/card.c b/runtime/card.c
  #include "nds.h"
  
  /* ---------------------------------------------------------------- ROM */
-@@ -206,6 +214,8 @@
+@@ -206,6 +214,9 @@
  
  const uint8_t* backup_image(uint32_t* size) { *size = g_backup_size; return g_backup; }
  
 +static time_t g_backup_written;
 +long backup_last_write(void) { return (long)g_backup_written; }
++void backup_poke(uint32_t off, const uint8_t* d, uint32_t n) { if (off + n > BACKUP_MAX) return; memcpy(g_backup + off, d, n); if (off + n > g_backup_size) g_backup_size = off + n; g_backup_dirty = 1; }
  void backup_flush(void) {
      if (!g_backup_dirty || !g_backup_path[0]) return;
      FILE* f = fopen(g_backup_path, "wb");
-@@ -213,6 +223,7 @@
+@@ -213,6 +224,7 @@
      fwrite(g_backup, 1, g_backup_size, f);
      fclose(f);
      g_backup_dirty = 0;
@@ -137,7 +138,7 @@ diff -ruN a/runtime/card.c b/runtime/card.c
  }
  
  /* ---------------------------------------------------------------- downloadable content
-@@ -359,3 +370,23 @@
+@@ -359,3 +371,23 @@
      }
      if (off <= 0x1A7 && end > 0x1A7 && (g_io[0x1A7] & 0x80)) rom_start(k, IO32(0x1A4));
  }
@@ -162,8 +163,8 @@ diff -ruN a/runtime/card.c b/runtime/card.c
 +    FILE* o = fopen(p, "wb"); if (o) { fwrite(buf, 1, n, o); fclose(o); }
 +}
 diff -ruN a/runtime/chat.c b/runtime/chat.c
---- a/runtime/chat.c	2026-12-01 21:48:20.245990600 +0100
-+++ b/runtime/chat.c	2026-12-02 02:07:36.367711300 +0100
+--- a/runtime/chat.c	2026-12-01 21:48:20.000000000 +0100
++++ b/runtime/chat.c	2026-12-02 15:00:00.000000000 +0100
 @@ -5,10 +5,12 @@
  #include <stdlib.h>
  #include <string.h>
@@ -175,9 +176,9 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
  #include "menu_ingame.h"
 +#include "nds.h"
  
- static const char* const QUICK[] = {
-     "Ready!", "Wait for me!", "Let's go!", "On my way!", "Over here!", "Thanks!",
-@@ -326,3 +328,81 @@
+ static const uint32_t NAME_COL[SESSION_MAX] = { 0xF8D860, 0x7FD8FF, 0xFF9EC8, 0x9CEB86 };
+ 
+@@ -320,3 +322,83 @@
      return g_out;
  }
  void chat_layer_size(int* w, int* h) { *w = LW; *h = LH; }
@@ -209,6 +210,7 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
 +    return ev;
 +}
 +int autosave_enabled(void), autosave_enabled_any(void);          /* frontend_sdl.c */
++void realsave_request(const char* snapfile); void realsave_tick(void); int realsave_wrote(void);   /* realsave.c */
 +static uint8_t* g_mk; static int g_mk_cap, g_mk_w, g_mk_h, g_mk_phase = -1, g_mk_win_h;
 +static void mk_fill(uint32_t* rgb, uint8_t* a, int W, int H, int x, int y, int w, int h, uint32_t c, int al) {
 +    for (int j = y < 0 ? 0 : y; j < y + h && j < H; j++)
@@ -223,10 +225,11 @@ diff -ruN a/runtime/chat.c b/runtime/chat.c
 +    long now = (long)time(NULL);
 +    long ms = (long)(clock() * 1000.0 / CLOCKS_PER_SEC);
 +    if (!next_auto) { next_auto = now + every; last_seen = backup_last_write(); snapshot_last(NULL, 0, &last_snap, NULL); }
++    realsave_tick(); if (realsave_wrote()) last_seen = backup_last_write();      /* (the real save the autosave wrote is not a church save) */
 +    if (autosave_event() && !due && solo) due = g_frame + AUTOSAVE_SETTLE;
 +    if (backup_last_write() != last_seen && !due && solo) due = g_frame + 30;          /* (a church: right after the save) */
 +    if (solo && (now >= next_auto || (due && g_frame >= due)) && now - last_taken >= AUTOSAVE_GAP) {
-+        snapshot_request("autosave.snap"); next_auto = now + every; last_taken = now; due = 0;
++        realsave_request("autosave.snap"); next_auto = now + every; last_taken = now; due = 0;
 +    }
 +    {   long when = 0; int ok = snapshot_last(NULL, 0, &when, NULL);          /* written (the next frame takes it) */
 +        if (ok == 1 && when != last_snap) { last_snap = when; flash_until_ms = ms + 3500; } }
@@ -317,9 +320,25 @@ diff -ruN a/runtime/coro.h b/runtime/coro.h
      makecontext(&c->ctx, fn, 0);
  }
 diff -ruN a/runtime/cpu_bios.c b/runtime/cpu_bios.c
---- a/runtime/cpu_bios.c	2026-12-01 21:48:20.239752800 +0100
-+++ b/runtime/cpu_bios.c	2026-12-02 01:47:23.136595300 +0100
-@@ -396,3 +396,7 @@
+--- a/runtime/cpu_bios.c	2026-12-01 21:48:20.000000000 +0100
++++ b/runtime/cpu_bios.c	2026-12-02 15:00:00.000000000 +0100
+@@ -9,6 +9,7 @@
+ static void bios_cost(Core* k, uint32_t units, uint32_t per);
+ static uint32_t lz_cost(void);
+ #include "dispatch.h"
++void realsave_hook(Cpu* c);       /* realsave.c: the autosave as a real save, when the ARM9 idles */
+ 
+ Cpu g_arm9, g_arm7;
+ static const Bus g_bus9 = { mem_read8, mem_read16, mem_read32, mem_write8, mem_write16, mem_write32, dispatch_call };
+@@ -152,6 +153,7 @@
+     } else if (crn == 9 && crm == 1 && op2 == 1) {
+         g_cp15_itcm = v;
+     } else if (crn == 7 && ((crm == 0 && op2 == 4) || (crm == 8 && op2 == 2))) {
++        realsave_hook(c);                                  /* the ARM9 idles: every game thread is waiting (realsave.c) */
+         bios_halt(&g_c9);
+     }
+ }
+@@ -396,3 +398,7 @@
      report_write(reason);
      rt_exit(1);
  }
@@ -818,8 +837,8 @@ diff -ruN a/runtime/nds.h b/runtime/nds.h
  
  /* ---- BIOS ---- */
 diff -ruN a/runtime/session.c b/runtime/session.c
---- a/runtime/session.c	2026-12-01 21:48:20.203809800 +0100
-+++ b/runtime/session.c	2026-12-02 01:47:23.366565800 +0100
+--- a/runtime/session.c	2026-12-01 21:48:20.000000000 +0100
++++ b/runtime/session.c	2026-12-02 15:00:00.000000000 +0100
 @@ -11,6 +11,7 @@
  #include "upnp.h"
  #include "portmap.h"
@@ -844,7 +863,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
  typedef struct { int k; uint64_t frame, hash; } PendingHash;
  static PendingHash g_pending[64];
  static int g_npending;
-@@ -396,12 +399,155 @@
+@@ -396,12 +399,156 @@
      }
  }
  
@@ -892,6 +911,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
 +    char path[64]; snprintf(path, sizeof path, "session/resume-%d.snap", g_me);
 +    int ok = snapshot_available() && snapshot_take(path);   /* (a resumed console continues right here) */
 +    if (!ok) LOG_WARN("session: no resume point of player %d at frame %llu\n", g_me + 1, (unsigned long long)f);
++    { void realsave_request(const char* snapfile); realsave_request(NULL); }   /* every console writes its own real save, like a church save (realsave.c) */
 +    g_resume_deadline = now_ms() + 10000;
 +    int all = air_snap_done(f, !g_hidden, resume_wait);
 +    if (g_hidden) return;
@@ -1000,7 +1020,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      flog("they say hello: %s, version %s, build %016llx%s", r->bad ? "(unreadable)" : c.name, ver, (unsigned long long)theirs,
           strcmp(magic, MAGIC) ? " (not a DQIX session program)" : "");
      Buf b = { 0 };
-@@ -420,6 +566,8 @@
+@@ -420,6 +567,8 @@
      send_msg(p, M_WELCOME, &b); free(b.d);
      news("%s joined (player %d)", c.name, k + 1);
      g_build[k] = theirs;
@@ -1009,7 +1029,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      host_send_lobby();
  }
  
-@@ -559,8 +707,8 @@
+@@ -559,8 +708,8 @@
      LibHandle lib;
      int (*core_main)(int, char**);
      CoreHost host;
@@ -1020,10 +1040,11 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      char* argv[8];
      char argbuf[3][300];
  #ifdef _WIN32
-@@ -636,6 +784,44 @@
+@@ -635,6 +784,44 @@
+     fclose(a); if (fclose(b) != 0) ok = 0;
      return ok;
  }
- 
++
 +#ifdef _WIN32
 +/* Move a copy of dqixcore.dll to its own load address (like editbin /rebase): every absolute address in it
 + * (the relocations) shifts by the difference, and the header names the new address. The copies of the library
@@ -1061,22 +1082,21 @@ diff -ruN a/runtime/session.c b/runtime/session.c
 +    return ok;
 +}
 +#endif
-+
+ 
  /* set up player k's console from its own copy of the library; 0 = not possible here */
  static int host_console(int k) {
-     char dir[1024], lib[1200], copy[300];
-@@ -645,6 +831,10 @@
+@@ -644,6 +831,10 @@
+     FILE* t = fopen(lib, "rb"); if (!t) return 0; fclose(t);
      snprintf(copy, sizeof copy, "session/core%d" LIB_EXT, k + 1);
      if (!copy_file(lib, copy)) return 0;
- #ifdef _WIN32
++#ifdef _WIN32
 +    if (!pe_rebase(copy, 0x200000000ull + (uint64_t)k * 0x10000000ull))     /* each copy at its own fixed address (snapshot.c) */
 +        LOG_WARN("session: %s keeps its address (snapshots of player %d's console are off)\n", copy, k + 1);
 +#endif
-+#ifdef _WIN32
+ #ifdef _WIN32
      char full[MAX_PATH]; GetFullPathNameA(copy, MAX_PATH, full, NULL);
  #else
-     char full[4096]; if (!realpath(copy, full)) return 0;
-@@ -672,6 +862,9 @@
+@@ -672,6 +863,9 @@
      snprintf(h->envbuf[e++], 300, "DQIX_NO_SETTINGS=1");
      snprintf(h->envbuf[e++], 300, "DQIX_UTC_OFFSET=%lld", (long long)g_utc_off);
      snprintf(h->envbuf[e++], 300, "DQIX_NOWINDOW=1");
@@ -1086,7 +1106,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      if (getenv("DQIX_HIDDEN_DUMP") && getenv("DQIX_DUMP_AT")) {            /* tests: the hidden screens too */
          snprintf(h->envbuf[e++], 300, "DQIX_DUMP=%s%d,1", getenv("DQIX_HIDDEN_DUMP"), k + 1);
          snprintf(h->envbuf[e++], 300, "DQIX_DUMP_AT=%.280s", getenv("DQIX_DUMP_AT"));
-@@ -776,7 +969,9 @@
+@@ -776,7 +970,9 @@
      for (int k = 0; k < g_n; k++) air_set_name(k, g_con[k].name);
      get_wfc(&g_wfc_rd);
      free(g_wfc_buf); g_wfc_buf = NULL; memset(&g_wfc_rd, 0, sizeof g_wfc_rd);
@@ -1097,7 +1117,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
  #ifndef _WIN32
      setpgid(0, 0); atexit(kill_children);
  #endif
-@@ -797,6 +992,10 @@
+@@ -797,6 +993,10 @@
      Buf b = { 0 };
      g_utc_off = rtc_utc_offset();
      b_u8(&b, (uint8_t)g_n); b_u8(&b, (uint8_t)g_delay); b_u64(&b, (uint64_t)g_rtc); b_u64(&b, (uint64_t)g_utc_off);
@@ -1108,7 +1128,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      char shm[64]; snprintf(shm, sizeof shm, "%s", ""); (void)shm;
      for (int k = 0; k < g_n; k++) put_console(&b, &g_con[k]);
      size_t wfc_at = b.n;
-@@ -972,7 +1171,7 @@
+@@ -972,7 +1172,7 @@
          Buf b = { 0 }; b_str(&b, "The host removed you from the session.", 96); send_msg(&g_peer[i], M_REFUSE, &b); free(b.d);
          peer_io(&g_peer[i]);                                       /* (said, then closed) */
          news("%s was removed from the session", g_con[k].name);
@@ -1117,7 +1137,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
          break;
      }
  }
-@@ -1052,6 +1251,8 @@
+@@ -1052,6 +1252,8 @@
      }
      case M_START: {
          int n = r_u8(r), d = r_u8(r); int64_t rtc = (int64_t)r_u64(r); g_utc_off = (int64_t)r_u64(r);
@@ -1126,7 +1146,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
          if (n < 1 || n > SESSION_MAX) break;
          lock();
          g_n = n; g_delay = d; g_rtc = rtc;
-@@ -1080,11 +1281,18 @@
+@@ -1080,11 +1282,18 @@
      }
  }
  
@@ -1145,7 +1165,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      if (g_host) {
          if (k <= 0) return;
          if (g_running) {
-@@ -1236,7 +1444,15 @@
+@@ -1236,7 +1445,15 @@
      char code[16] = "", shown[24] = "", rwhy[256] = "";
      int relayed = 0;
      if (relay_url()[0] && !getenv("DQIX_NO_RELAY")) {
@@ -1162,7 +1182,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
          if (getenv("DQIX_ROOM_OPEN")) relay_set_listing(g_name, getenv("DQIX_ROOM_NOTE"));   /* open to anyone: listed */
          relayed = relay_host_start(code, g_port, rwhy, sizeof rwhy);
          if (relayed) relay_show_code(code, shown, sizeof shown);
-@@ -1412,6 +1628,7 @@
+@@ -1412,6 +1629,7 @@
      my_console(&me);
      Buf b = { 0 };
      b_put(&b, MAGIC, 8); b_str(&b, DQIX_VERSION, 32); put_console(&b, &me); b_u64(&b, build_id());
@@ -1170,7 +1190,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
      send_msg(&g_peer[0], M_HELLO, &b);
      free(b.d);
      return 1;
-@@ -1533,7 +1750,9 @@
+@@ -1533,7 +1751,9 @@
          g_state = 1;
          news("connecting with the code %s", g_addr);
          char why[256]; int lp = 0;
@@ -1181,7 +1201,7 @@ diff -ruN a/runtime/session.c b/runtime/session.c
          else if (!start_join("127.0.0.1", lp)) g_state = 5;
          else news("connected to the relay: waiting for the host to let you in");
      } else if (!strncmp(e, "join:", 5)) {
-@@ -1548,7 +1767,10 @@
+@@ -1548,7 +1768,10 @@
          news("connecting to %s", g_addr);
          if (home_address(a)) news("%s is an address inside one home network: it only works for players in that home. "
                                    "For a friend far away, ask them for the code their game shows.", a);
