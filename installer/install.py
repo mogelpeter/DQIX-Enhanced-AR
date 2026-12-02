@@ -369,8 +369,6 @@ def install_files(target):
     with open(manifest, "w", encoding="utf-8", newline="\n") as f:
         f.write("".join(rel + "\n" for rel in sorted(names)))
     say("  %d files put in, %d were already up to date, %d removed (not in this download any more), %d of yours left as they are." % (copied, already, removed, kept))
-
-
 # ---------------------------------------------------------------- main
 def install():
     own = version_of(os.path.join(HERE, "VERSION"))

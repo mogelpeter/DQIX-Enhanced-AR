@@ -369,41 +369,11 @@ function Install-Files([string]$Target) {
         [void]$new.Add($versionRel)
     }
 
-    # the multiplayer fix (Windows): its folder goes into the game folder itself, next to BUILD.bat, where its
-    # "Optimize multiplayer.bat" finds the game (multiplayer-fix\README.md)
-    $mpSrc = Join-Path $script:Here 'multiplayer-fix'
-    if (Test-Path -LiteralPath $mpSrc -PathType Container) {
-        foreach ($f in @(Get-ChildItem -LiteralPath $mpSrc -File -Recurse)) {     # (also files\runtime\*: the fix's own new files)
-            $rel = 'multiplayer-fix\' + $f.FullName.Substring($mpSrc.Length).TrimStart('\', '/')
-            $dst = Join-Path $Target $rel
-            [void]$new.Add($rel)
-            if (Test-SameFile $f.FullName $dst) { $same++; continue }
-            $dir = Split-Path -Parent $dst
-            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
-            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
-            $copied++
-        }
-    }
-
-    # the updater (mods\Update.bat) runs this very script from the game folder: always leave a copy there, even when the download's mods folder had none
-    try {
-        $selfRel = 'mods\system\installer\Install.ps1'
-        $selfDst = Join-Path $Target $selfRel
-        if ($PSCommandPath -and ((Resolve-Path -LiteralPath $PSCommandPath).Path -ne [IO.Path]::GetFullPath($selfDst))) {
-            $selfDir = Split-Path -Parent $selfDst
-            if (-not (Test-Path -LiteralPath $selfDir)) { [void](New-Item -ItemType Directory -Path $selfDir -Force) }
-            if (-not (Test-SameFile $PSCommandPath $selfDst)) { Copy-Item -LiteralPath $PSCommandPath -Destination $selfDst -Force }
-        }
-        if ($new -notcontains $selfRel) { [void]$new.Add($selfRel) }
-    } catch { Write-Log ('could not leave a copy of the installer for the updater: ' + $_.Exception.Message) }
-
-    # files an older download had and this one has not (copying never deletes by itself)
-    $removed = 0
     $old = @()
     if (Test-Path -LiteralPath $manifest) { $old = @(Get-Content -LiteralPath $manifest) }
     foreach ($rel in $old) {
         $rel = $rel.Trim()
-        if (-not ($rel.StartsWith('mods\') -or $rel.StartsWith('multiplayer-fix\'))) { continue }
+        if (-not ($rel.StartsWith('mods\'))) { continue }
         if ($rel.Contains('..')) { continue }
         if ($new -contains $rel) { continue }
         if ($script:KeepIfThere -contains $rel) { continue }
@@ -425,7 +395,6 @@ function Install-Files([string]$Target) {
 
     # files from a downloaded ZIP carry a "from the internet" mark that makes Windows ask questions; take it off the copies
     try { Get-ChildItem -LiteralPath $dstRoot -Recurse -File | Unblock-File -ErrorAction SilentlyContinue } catch { }
-    try { $mpDst = Join-Path $Target 'multiplayer-fix'; if (Test-Path -LiteralPath $mpDst) { Get-ChildItem -LiteralPath $mpDst -File -Recurse | Unblock-File -ErrorAction SilentlyContinue } } catch { }
 
     Say ("  {0} files put in, {1} were already up to date, {2} removed (not in this download any more), {3} of yours left as they are." -f $copied, $same, $removed, $kept) 'Gray'
 }
@@ -742,17 +711,6 @@ function Invoke-Install {
     if ($NoApply) {
         Step '[5/5] Building skipped (-NoApply).'
         return
-    }
-
-    # the multiplayer fix was put into this game before: bring it up to date in the game's source (and in the cheats' kept
-    # copies of the files Apply.bat writes anew) first, so building the cheats keeps it; Apply.bat builds afterwards
-    $mpScript = Join-Path $target 'multiplayer-fix\optimize-multiplayer.ps1'
-    if ((Test-Path -LiteralPath (Join-Path $target 'runtime\snapshot.c')) -and (Test-Path -LiteralPath $mpScript)) {
-        Say '  The multiplayer fix is in this game: keeping it...' 'Gray'
-        try {
-            $mpOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $mpScript -Root $target -NoBuild 2>&1 | Out-String
-            Write-Log ('multiplayer fix: ' + $mpOut)
-        } catch { Write-Log ('multiplayer fix could not run: ' + $_.Exception.Message) }
     }
 
     Step '[5/5] Building the cheats into the game (the first time this takes a few minutes; black windows are normal)...'

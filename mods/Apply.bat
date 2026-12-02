@@ -115,15 +115,7 @@ rem      something changed. Leaves 0 = the game has them, 1 = it failed, 3 = the
 "%BASH%" -lc "sh mods/system/tools/put_in.sh"
 if "%errorlevel%"=="1" goto apply_failed
 set "PUTIN=%errorlevel%"
-rem the multiplayer fix (the folder multiplayer-fix, if it was put into the game folder): after an update of the game it is put in again here,
-rem before the build; 10 = it changed something, so the game is rebuilt
-set "MPFIX=0"
-if not exist "multiplayer-fix\optimize-multiplayer.ps1" goto put_in_decide
-"%SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "multiplayer-fix\optimize-multiplayer.ps1" -Root "%CD%" -NoBuild -Quiet >"mods\system\bin\multiplayer-fix.log" 2>&1
-set "MPFIX=%errorlevel%"
-:put_in_decide
 if "%PUTIN%"=="10" goto put_in_build
-if "%MPFIX%"=="10" goto put_in_build
 exit /b 0
 :put_in_build
 "%SYS32%\tasklist.exe" /fi "imagename eq dqix.exe" 2>nul | "%SYS32%\find.exe" /i "dqix.exe" >nul && goto game_running

@@ -13,4 +13,5 @@ $PY mods/system/tools/apply_runtime_mod.py .
 $PY mods/system/tools/make_ar_list.py . >/dev/null 2>&1
 # is the game that is built the one with exactly these in it? (mods/system/bin/built.txt)
 $PY mods/system/tools/build_stamp.py . check
-exit $?
+RC=$?
+exit $RC

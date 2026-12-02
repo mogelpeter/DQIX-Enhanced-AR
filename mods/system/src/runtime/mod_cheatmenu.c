@@ -98,7 +98,8 @@ static void ready(void) {
 }
 
 /* ---------------------------------------------------------------- messages that come by themselves (about an update) */
-enum { ASK_NONE, ASK_UPDATE, ASK_WORD };
+enum { ASK_NONE, ASK_UPDATE, ASK_WORD, ASK_UPDATE_AUTO };   /* ASK_UPDATE_AUTO: Cheats > Update automatically: no question */
+int mod_update_auto(void);
 static pthread_mutex_t g_am = PTHREAD_MUTEX_INITIALIZER;
 static int g_ask;
 static char g_ask_text[1200], g_ask_tag[32];
@@ -153,6 +154,7 @@ static void* upd_thread(void* arg) {
     int tv[3];
     if (!tag[0] || !ver_parse(tag, tv)) { if (manual) ask_later(ASK_WORD, "The newest version couldn't be looked up. Is the computer online? (It needs the program curl.)", NULL); return NULL; }
     if (!ver_newer(tag, have)) { if (manual) ask_later(ASK_WORD, "DQIX Enhanced AR is up to date.", NULL); return NULL; }
+    if (!manual && !test && mod_update_auto()) { ask_later(ASK_UPDATE_AUTO, "", tag); return NULL; }   /* (Cheats > Update automatically) */
     snprintf(path, sizeof path, "%s/mods/system/update-declined.txt", g_root);
     if (!manual && (f = fopen(path, "r")) != NULL) { if (fgets(no, sizeof no, f)) { char* e = strpbrk(no, "\r\n"); if (e) *e = 0; } fclose(f); }
     if (!strcmp(no, tag)) return NULL;                         /* turned down once: not asked again for this version */
@@ -163,8 +165,9 @@ static void* upd_thread(void* arg) {
     ask_later(ASK_UPDATE, msg, tag);
     return NULL;
 }
-/* Cheats > Update automatically after each start: mods/system/auto-update.txt holds 1 (here only the setting; the install itself
- * runs on Windows, on Linux the update is asked for as usual) */
+/* Cheats > Update automatically after each start: mods/system/auto-update.txt holds 1. When on, a newer release found at the start
+ * is installed without asking: the game closes, mods/Update.sh --auto downloads it, puts the game's patches in in the right order
+ * (the multiplayer fix, then the cheats), rebuilds, and the game starts again. */
 int mod_update_auto(void) {
     char path[MAX_PATH * 2 + 64]; int on = 0;
     ready(); if (!g_root[0]) return 0;
@@ -584,6 +587,10 @@ void mod_ui_tick(const ModUi* ui) {
         int what = g_ask; g_ask = ASK_NONE;
         char text[sizeof g_ask_text]; memcpy(text, g_ask_text, sizeof text);
         pthread_mutex_unlock(&g_am);
+        if (what == ASK_UPDATE_AUTO) {            /* no question: the update runs once the game has ended */
+            if (after_exit(UPDATE)) { ui->quit(); return; }
+            what = ASK_WORD; snprintf(text, sizeof text, "The update couldn't be started. Run mods/Update.sh in the game folder yourself.");
+        }
         g_asking = what;
         if (what == ASK_UPDATE) dialog(ui, "DQIX Enhanced AR - update", text, "Update now", "Not now", NULL, 1, 1);
         else dialog(ui, "DQIX Enhanced AR", text, "OK", NULL, NULL, 0, 0);
