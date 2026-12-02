@@ -572,3 +572,6 @@ Newest first. One block per working session: what changed, why, how it was check
 
 ## 2026-12-02 (99)  Automatic removal of the old fix from existing game folders
 - mods/system/tools/remove_mpfix.py (run first by put_in.sh, so by every Apply/Install/Update, Windows and Linux): reverses every version of the withdrawn multiplayer fix (mods/system/legacy-fix/*.patch: the newest state first, then v1.0.27..v1.0.29; order matters, otherwise lines stay behind), deletes the fix's own runtime files, the cheats' kept copies (bin/pristine), autosave.* files and the old multiplayer-fix folder, and makes put_in exit 10 so the game is rebuilt. Checked on a copy of a fixed game folder: result equals the clean source apart from the cheats' own blocks; second run does nothing.
+
+## 2026-12-02 (100)  Installer fix
+- 1.0.31's Install.ps1 stopped at "[4/5] Putting the files in" with "Die Variable $removed kann nicht abgerufen werden": removing the multiplayer-fix block also cut `$removed = 0` and the installer's self-copy for the updater. Both are back (the old manifest entries multiplayer-fix\ are still cleaned). Checked: the built zip's Install.ps1 run against a game copy with -NoApply passes the step. Linux: remove_mpfix.py via Apply.sh on a game built WITH the old fix (WSL, USA ROM): fix files, folder and autosave.* removed, rebuilt, second run does nothing.
