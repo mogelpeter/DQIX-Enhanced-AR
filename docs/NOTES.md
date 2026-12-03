@@ -5,7 +5,7 @@ Newest first. One block per working session: what changed, why, how it was check
 ## 2026-12-03 (104)  Battle status effects show at once (poison bubbles etc.)
 
 - **Status particles in real time** (challenges.c `mod_status_refresh` + `wrap_btlmgr`, animskip.c calls it every frame, wrap line `ov000 02163524 btlmgr` in wrap.txt and apply_runtime_mod.py): the game plays a status' particles from its effect manager, which main 0x020D739C refreshes from the status words of all fighters. The window's byte writes only reached it with the next action; now a change in any fighter's status word runs that routine at once. Checked headless in a forced battle: poison on two enemies showed the purple bubbles in the command phase, no crash; `dev test fast` 8/8.
-- Not yet checked: sleep, stun, confuse, Revive, Day / Night (ROADMAP 5 stays BUILT, not DONE).
+- Checked afterwards the same way: sleep, stun, confuse, Revive, buff / debuff and Day / Night all take hold at once (Day / Night needed no change: the phase follows the written clock in a frame, the game fades the light itself). ROADMAP 5 is DONE.
 
 ## 2026-12-03 (103)  Dark drop-down lists, cheats sorted by what they do, go back to a working game version, ROADMAP rule
 
