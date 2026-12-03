@@ -2,13 +2,11 @@
 
 Everything below is open. Cheat/feature work goes into BOTH repos (this one and `DQIX-Enhanced-Full`), see CLAUDE.md.
 
-## 1. Press R in battle: skip the skill animation (one attack, not all four)
-- Not started. Look at: how a battle action's animation is played (the battle overlay `mod_hud.c` already reads battle RAM; `view-battle-animation.txt` and the "animation before" Encounters cheat show where the game decides to play one).
-- Needs: the R button read in battle (input.c / `mod_cheats_in` keys), a way to end only the current action's animation (finish/skip the animation player for that actor), not a global speed-up.
-- Check headless with `drive.py` (`do "R"` during a forced fight: `DQIX_MOD_FORCE=3`).
+## 1. Press R in battle: skip the skill animation  (DONE as a hold-R speed-up, NOTES 102)
+- "Hold R to speed up battle animations" (animskip.c): animation time x3 while R is held. It speeds the current action's animation rather than jumping to its end; if a true skip is wanted, the hook point is the same (GameState::GetAnimationDeltaTime, 02010218 USA).
 
 ## 2. Complete one quest from the cheat menu
-- Not started; the quest state is NOT located in RAM yet. The save has it (dqix editor: https://github.com/dqix/editor knows the layout), the same bytes should sit in main RAM near the party records (0x020F54B4 downwards) / the player block (gold 0x020F6D48, bank 0x020F6D44). Diff RAM before/after accepting and finishing a quest with `drive.py read`.
+- Not started; the quest state IS located now (NOTES 102: status nibbles 0x02108B10, cleared bits 0x0210949C), but what the NPC reads is not tested. The save has it (dqix editor: https://github.com/dqix/editor knows the layout), the same bytes should sit in main RAM near the party records (0x020F54B4 downwards) / the player block (gold 0x020F6D48, bank 0x020F6D44). Diff RAM before/after accepting and finishing a quest with `drive.py read`.
 - Wanted: a drop-down of quests; picking one sets its requirement done (so the NPC accepts it), then a notification tells how to finish it ("talk to the quest giver"). Quest texts: `data/bin/quest_msg.bin`.
 - UI: a group like "Set level" (catalog.py, Party page) or a Records & quests drop-down; the notification can be the cheat's grey note / a Win32 message box from mod_cheatwin.c.
 

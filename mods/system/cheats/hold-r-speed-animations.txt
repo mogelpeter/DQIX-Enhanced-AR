@@ -1,0 +1,8 @@
+# name: Hold R to speed up battle animations
+# mode: always
+# category: Battle
+# status: untested
+# about: While you hold R in a battle, the animations of the current action (skills, spells, the monsters' attacks) play about three times as fast, so a round of four attacks does not take a minute. Release R and everything runs as before. Only the animations are faster: the battle's rules, the music and the other players' timing are untouched (R is read from the game's own input, so it is the same on every PC of a session).
+# The address is not memory: mods/system/src/runtime/mod_cheats.c takes it as the switch "Hold R to speed up battle animations";
+# mods/system/src/runtime/animskip.c wraps the game's animation time step (GameState::GetAnimationDeltaTime) and multiplies it.
+02F5A638 00000001

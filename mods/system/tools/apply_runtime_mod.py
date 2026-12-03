@@ -409,6 +409,7 @@ WRAP_LINES = """main 0202053c lowlvl
 ov023 021f4098 lowexp
 ov017 02196430 enccheck
 main 0208a91c noflee
+main 02010218 animdelta
 ov017 021970a0 firststrike
 ov000 0215d414 forcebtl
 main 0201b5d8 legacystats
@@ -417,7 +418,7 @@ main 0209c480 forcebgm
 ov024 021e6a90 toughdmg
 ov024 021eb5d0 actrecalc
 """
-WRAP_FILES = ["lowexp.c", "vanish.c", "noflee.c", "firststrike.c", "forcebtl.c", "challenges.c"]   # forcebtl.c: a forced boss is the battle a roamer starts
+WRAP_FILES = ["lowexp.c", "vanish.c", "noflee.c", "animskip.c", "firststrike.c", "forcebtl.c", "challenges.c"]   # forcebtl.c: a forced boss is the battle a roamer starts
 
 
 def wrap_site(root, on, extra=""):

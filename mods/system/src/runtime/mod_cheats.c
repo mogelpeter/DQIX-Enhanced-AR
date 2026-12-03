@@ -265,6 +265,12 @@ uint8_t g_mod_noflee;
 /* "Always strike first" (mods/system/cheats/first-strike.txt): on for this frame while the code is on; firststrike.c reads it. */
 uint8_t g_mod_first;
 #define MC_SWITCH_FIRST 0x02F5A5ACu
+uint8_t g_mod_animskip;                              /* "Hold R to speed up battle animations": 1 while the cheat is on (animskip.c) */
+#define MC_SWITCH_ANIMSKIP 0x02F5A638u
+int mod_in_battle(void) {                             /* a party member's battle copy has its maximum HP only during a battle (as mod_roster tells it) */
+    for (int i = 0; i < 4; i++) if (ram16(0x020F54B4u - (uint32_t)i * 0x964u + 0x5Cu)) return 1;
+    return 0;
+}
 /* "Revive" (mods/system/cheats/revive.txt and the battle window's Revive buttons): a write to 02F5A5B0 carries it out once on this console's party. The
  * value is 0 for every fallen member or 1..4 for that one. A fallen member has HP 0; in a battle his HP now (+0x58) becomes his maximum (+0x5C), the
  * HP outside (+0x30) too, and the "down" bit (0x1 of the word at +0x6C) goes; outside a battle +0x30 becomes the highest HP this member was seen with (g_hpmax, kept every frame), or 1 if he never was. */
@@ -500,6 +506,7 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_VANISH) { g_vanish_armed = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOFLEE) { g_mod_noflee = 1; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_FIRST) { g_mod_first = 1; return 1; }
+    if ((a & 0x0FFFFFFFu) == MC_SWITCH_ANIMSKIP) { g_mod_animskip = 1; return 1; }
     if ((a & 0x0FFFFFFFu) >= MC_SWITCH_LEGSTAT && (a & 0x0FFFFFFFu) < MC_SWITCH_LEGSTAT + 16) {
         uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); g_mod_legstat[((a & 0x0FFFFFFFu) - MC_SWITCH_LEGSTAT) >> 2] = w; return 1;
     }
@@ -565,6 +572,7 @@ static void mc_forget_undo(int undo) {
     g_mod_lowexp = 0;
     g_mod_noflee = 0;
     g_mod_first = 0;
+    g_mod_animskip = 0;
     g_mod_force = 0;
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);
     g_mod_vanish = 0;
@@ -743,6 +751,7 @@ uint32_t mod_cheats_in(uint32_t v) {
     g_mod_lowexp = 0;                                    /* the codes below set it again while they are on */
     g_mod_noflee = 0;
     g_mod_first = 0;
+    g_mod_animskip = 0;
     g_mod_force = 0;                                     /* "Battle any monster you want" sets it again below while a monster is chosen */
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);      /* and its legacy boss levels these */
     g_mod_tension = g_mod_coup = g_mod_combo = 0;        /* "Always high tension", "Always 4-hit combo" / "Coup de Grace always ready" set their members again below */
