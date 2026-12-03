@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-03 (95)  Revive in the battle window really revives
+
+- **Bug:** "Revive" (Battle window button and the Party cheat) gave a fallen member his HP and MP back but he stayed dead: no command, skipped every turn. `mc_revive` only wrote the HP.
+- **Found by** a real fight (forced Dragonlord Lv. 99, `drive.py`): RAM of the hero's record before and after the hit differs in two places only: HP now (+0x58) and bit 0x1 of the status word at +0x6C (the "down" flag). Putting HP back and clearing that bit in a running fight gave the hero his command again; HP alone did not.
+- **Fix:** `mc_revive` (mod_cheats.c) clears bit 0x1 of the word at +0x6C together with the HP in a battle. `tests/test_revive.py` now sets that bit with the HP 0 and fails (seen failing on the old build) when it is still set after the button; PASS now.
+- Live cheats checked the same day: `dev test live all-single cheatwin battle-live revive` all PASS.
+
 ## 2026-12-02 (94)  Fix applied over an older fix no longer duplicates lines; newest save wins; Update automatically
 - **Build failure "redeclaration of enumerator MI_AUTOSAVE"** (a friend updating 1.0.27 -> 1.0.28): the installer put the new patch on top of the older one already in the game; GNU patch's fuzz accepted it again, so the same lines were in two or three times. optimize-multiplayer.ps1 now works on a copy per file: every known version of the fix (`multiplayer-fix/legacy/*.patch` + the current one) is taken out (repeated, so copies from earlier runs go too), the current one is put in, and only if each line it adds is then in exactly once does the real file get the result. Otherwise the file stays as it was and the script says so. A game that already has the current fix is not rewritten (no rebuild). Checked in a scratch folder: v1.0.28 -> new fix = only the autosave offer changes; a game where v1.0.27's pieces were forced in again (2 x MI_AUTOSAVE) is healed to the byte-identical result; BUILD of the live folder PASS.
 - **Autosave vs. save:** at start the autosave is offered only when it is newer than the save file (a save in a church or from the save editor after it wins and the game starts from that save); of the two autosave files the newer is offered; the box shows date, time and the snapshot's frame.

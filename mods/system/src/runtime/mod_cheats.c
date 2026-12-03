@@ -237,8 +237,8 @@ uint8_t g_mod_noflee;
 uint8_t g_mod_first;
 #define MC_SWITCH_FIRST 0x02F5A5ACu
 /* "Revive" (mods/system/cheats/revive.txt and the battle window's Revive buttons): a write to 02F5A5B0 carries it out once on this console's party. The
- * value is 0 for every fallen member or 1..4 for that one. A fallen member has HP 0; in a battle his HP now (+0x58) becomes his maximum (+0x5C) and the
- * HP outside (+0x30) too; outside a battle +0x30 becomes the highest HP this member was seen with (g_hpmax, kept every frame), or 1 if he never was. */
+ * value is 0 for every fallen member or 1..4 for that one. A fallen member has HP 0; in a battle his HP now (+0x58) becomes his maximum (+0x5C), the
+ * HP outside (+0x30) too, and the "down" bit (0x1 of the word at +0x6C) goes; outside a battle +0x30 becomes the highest HP this member was seen with (g_hpmax, kept every frame), or 1 if he never was. */
 #define MC_SWITCH_REVIVE 0x02F5A5B0u
 /* "Battle any monster you want" (catalog.py, one choice per monster): a write of n to 02F5A5B4 says "the battles a roaming monster starts are
  * monster n" for this frame (n | 0x10000: a boss, one of it); forcebtl.c reads it. Live like the switches above: no restart, the same on every PC. */
@@ -267,6 +267,9 @@ static void mc_revive(uint32_t who) {
         if (bm) {                                                   /* in a battle */
             if (cur) continue;
             memcpy(&g_main_ram[b + 0x58], &bm, 2); memcpy(&g_main_ram[b + 0x30], &bm, 2);
+            /* what the game itself changes when a member goes down (RAM compared in a real Dragonlord fight, before and after the hit): his HP now and bit 0x1 of the
+             * status word at +0x6C. With HP back but that bit set he stayed "Dead" (no command, skipped every turn), which is what this did before. */
+            uint32_t st; memcpy(&st, &g_main_ram[b + 0x6C], 4); st &= ~1u; memcpy(&g_main_ram[b + 0x6C], &st, 4);
         } else {
             if (f) continue;
             uint16_t v = g_hpmax[i] ? g_hpmax[i] : 1; memcpy(&g_main_ram[b + 0x30], &v, 2);
