@@ -1,0 +1,9 @@
+# name: Monsters always drop their items
+# enabled: no
+# status: untested
+# category: Items
+# about: Every defeated monster drops all the items it can drop (its common and rare drop and any quest item), the first time, not by chance. Stealing counts as a drop too and always works. Chests are a separate cheat.
+# How: the game's drop routine (ov023 021f454c) goes through the monster's three item slots (021f4778): it rolls 0..99 (021f47e8) and skips the slot when the roll is not below the slot's chance (cmp r0, r8; bge at 021f47ec / 021f47f0).
+# The compare is replaced by "rsbs r0, r8, #0": a slot with a chance above 0 now never skips, a slot with chance 0 (no item) still does.
+check 021F47EC E1500008
+patch 021F47EC E1500008 E2780000

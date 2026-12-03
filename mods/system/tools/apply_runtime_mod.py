@@ -452,7 +452,8 @@ def wrap_site(root, on, extra=""):
             os.remove(dst)
             changed = True
     for hname, empty in (("mod_legacy99.h", "#define LEG99_N 0\nstatic const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[] = { { 0, 0, { 0, 0, 0, 0 } } };\n"),   # the legacy bosses at Lv 99 for forcebtl.c's random bosses
-                         ("mod_itemdt.h", "#define ITEMDT_N 0\nstatic const struct { uint32_t len, w0, w2; } ITEMDT[] = { { 0, 0, 0 } };\n")):             # the item tables, for the shop prices (mod_data.c)
+                         ("mod_itemdt.h", "#define ITEMDT_N 0\nstatic const struct { uint32_t len, w0, w2; } ITEMDT[] = { { 0, 0, 0 } };\n"),
+                         ("mod_levels.h", "#define LV_N 0\n")):             # the item tables, for the shop prices (mod_data.c)
         dst = os.path.join(root, "runtime", hname)               # made by catalog.py from the ROM, empty without
         src = os.path.join(root, "mods", "system", "bin", hname)
         if on:

@@ -146,6 +146,7 @@ TOUGH_SWITCH = 0x02F5A610                              # the Challenges page (mo
 NOSPELL_SWITCH = 0x02F5A614                            # the multiplier in halves; no spells; fully random encounters
 RANDENC_SWITCH = 0x02F5A618
 PRICE_SWITCH = 0x02F5A630                              # shop prices, in quarters (mod_cheats.c MC_SWITCH_PRICE, mod_data.c)
+LEVEL_SWITCH = 0x02F5A634                             # "Set level" on the Party page: level | party members << 8 (mod_cheats.c MC_SWITCH_LEVEL)
 FCOUNT_SWITCH = 0x02F5A62C                            # "Battle any monster you want": how many of it (forcebtl.c, mod_cheats.c MC_SWITCH_FCOUNT)
 NOABIL_SWITCH = 0x02F5A628                             # no abilities (challenges.c no_abilities)
 RANDBOSS_SWITCH = 0x02F5A61C                           # fully random boss encounters (forcebtl.c)
@@ -1488,6 +1489,22 @@ def build(root):
               "Every battle a roaming monster starts is against a boss, alone, picked at random each time from all the bosses: the story's, the grottos' and the legacy bosses. Each plays its own battle music. Works together with \"Fully random encounters\".",
               "A different boss every battle (never the same one twice in a row), from the 55 bosses of \"Battle any monster you want\", the legacy bosses at their own level. Turn \"Fully random encounters\" on as well to mix them: about one battle in four is a random boss, the rest random ordinary monsters. A monster chosen in \"Battle any monster you want\" goes before both. The monsters you see roaming stay those of the place.")
 
+    # ---- Party page: set a level (mod_cheats.c mc_setlevel): the whole party or one member, the vocation they have now; EXP and HP / MP are the game's own for that level
+    for who, mask, wtitle in (("party", 0xF, "whole party"), ("hero", 1, "Hero"), ("p2", 2, "Player 2"), ("p3", 4, "Player 3"), ("p4", 8, "Player 4")):
+        gid = "group:level-" + who
+        who_txt = "everyone in the party" if who == "party" else wtitle
+        groups.append(dict(id=gid, cat="Party", title="Set level (%s)" % wtitle, kind="live",
+                           note="Puts %s at the level you pick, in the vocation they have now (1 to 99), with the EXP that level needs." % who_txt,
+                           about="Sets the level of %s to the one chosen and their EXP to what the game's table asks for that level, so the next level-up is a real one. "
+                                 "Maximum HP and MP follow the table for the new level (what seeds added stays); attack, defence and the rest are worked out by the game from the level. "
+                                 "It happens once, when you pick the level: afterwards the game levels them up as usual. Picking the same level again: choose Off first. "
+                                 "Spells and abilities the new level would teach are not added by this: learn them with the usual level-ups or the skill cheats. Only for members who are in the party now." % who_txt))
+        for lv in range(1, 100):
+            entries.append(dict(id="live:level:%s:%d" % (who, lv), name="Level %d" % lv, option="Level %d" % lv, cat="Party", group=gid, kind="live", status="untested",
+                                mode="always", ops=[(LEVEL_SWITCH, lv | mask << 8)], keys=[], reason="", file="", on=False, patch=[], env="", also="",
+                                note="%s at level %d, with that level's EXP." % ("The whole party" if who == "party" else wtitle, lv),
+                                about=""))
+
     # ---- other pages, sections, undo (see MOVES, SECTIONS, UNDO)
     gby = {g["id"]: g for g in groups}
 
@@ -1601,6 +1618,32 @@ def write_itemdt(root):
         print("catalog: no item table (%s)" % ex)
 
 
+def write_levels(root):
+    """mods/system/bin/mod_levels.h: per vocation (data/prm/level0..12.bin: 8 header words, then 13 words per level: 2 flag words, the EXP the level needs, ten stats, the HP at
+    stat 7 and the MP at stat 8) the EXP, HP and MP of the levels 1..99. mod_cheats.c mc_setlevel ("Set level")."""
+    import rom_text
+    nds = rom_text.Nds(os.path.join(root, "game", "data", "dqix.nds"))
+    ex, hp, mp = [], [], []
+    for v in range(13):
+        d = nds.read("data/prm/level%d.bin" % v)
+        w = struct.unpack("<%dI" % (len(d) // 4), d)
+        ex.append([w[10 + 13 * k] for k in range(99)])
+        hp.append([w[11 + 13 * k + 7] for k in range(99)])
+        mp.append([w[11 + 13 * k + 8] for k in range(99)])
+
+    def tab(name, typ, t):
+        return "static const %s %s[13][99] = {\n%s\n};\n" % (typ, name, ",\n".join("  { " + ", ".join(str(x) for x in row) + " }" for row in t))
+    text = ("/* made by mods/system/tools/catalog.py from the game's data/prm/level0..12.bin: used by mod_cheats.c (Set level) */\n#define LV_N 13\n"
+            + tab("LV_EXP", "uint32_t", ex) + tab("LV_HP", "uint16_t", hp) + tab("LV_MP", "uint16_t", mp))
+    p = os.path.join(root, "mods", "system", "bin", "mod_levels.h")
+    try:
+        if not os.path.isfile(p) or open(p, encoding="utf-8").read() != text:
+            with open(p, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except OSError as ex_:
+        print("catalog: no level table (%s)" % ex_)
+
+
 def write_monsters(root):
     """mods/system/bin/monsters-lang.tsv for the battle overlay: "number<TAB>en<TAB>de<TAB>fr<TAB>es<TAB>it" for every species (the number the battle's fighter list holds),
     so the overlay shows an enemy's name in the language the game is set to (game/settings.ini)"""
@@ -1642,6 +1685,7 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         write_monsters(root)
         write_itemdt(root)
+        write_levels(root)
     except Exception as ex:
         print(f"   (enemy names for the battle window: {ex})")
     n = {k: sum(1 for e in entries if e["kind"] == k) for k in ("live", "code", "blocked", "launch")}

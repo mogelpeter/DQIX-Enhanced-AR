@@ -306,6 +306,47 @@ static void mc_revive(uint32_t who) {
         if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: revive party member %d at frame %llu\n", i + 1, (unsigned long long)g_frame);
     }
 }
+/* "Set level" (catalog.py, Party page: Whole party / Hero / Player 2..4): a write of level | members << 8 to 02F5A634 (members: bit i = party member i + 1), every frame
+ * while the choice is on. It is carried out once for each new value (g_lvl_done), so the level can be changed again by the game afterwards. A party member's record (0x020F54B4
+ * - i * 0x964) holds one EXP word per vocation (+0xFC + 4 * v), one level halfword per vocation (+0x130 + 2 * v), the vocation now (the byte at +0x914) and the maximum HP / MP
+ * (+0x30 / +0x32: the vocation's table value for the level plus what seeds added). The EXP for a level and the table HP / MP are the game's own (data/prm/level<v>.bin, in
+ * mod_levels.h made by catalog.py): EXP = the level's own threshold, so the next level-up is a real one; the maximum HP / MP move by what the table says, the seeds stay.
+ * The attack, defence ... are worked out by the game from the level when it needs them. */
+#if __has_include("mod_levels.h")
+#include "mod_levels.h"
+#endif
+#ifndef LV_N
+#define LV_N 0
+#endif
+#define MC_SWITCH_LEVEL 0x02F5A634u
+static uint32_t g_mod_setlvl, g_lvl_done;
+static void mc_setlevel(uint32_t w) {
+#if LV_N
+    unsigned lv = w & 0xFF, mask = (w >> 8) & 0xF;
+    if (lv < 1 || lv > 99) return;
+    for (int i = 0; i < 4; i++) {
+        if (!(mask & (1u << i))) continue;
+        uint32_t b = (0x020F54B4u - (uint32_t)i * 0x964u) & (MAIN_RAM_SIZE - 1);
+        if (!g_main_ram[b] || !mod_in_party(i)) continue;
+        unsigned v = g_main_ram[b + 0x914];
+        if (v >= LV_N) continue;
+        uint16_t old; memcpy(&old, &g_main_ram[b + 0x130 + 2 * v], 2);
+        uint16_t nl = (uint16_t)lv; memcpy(&g_main_ram[b + 0x130 + 2 * v], &nl, 2);
+        uint32_t ex = LV_EXP[v][lv - 1]; memcpy(&g_main_ram[b + 0xFC + 4 * v], &ex, 4);
+        if (old >= 1 && old <= 99) {                                  /* HP / MP: what the table gains or loses between the two levels, the seeds' part stays */
+            for (int k = 0; k < 2; k++) {
+                int cur = g_main_ram[b + 0x30 + 2 * k] | g_main_ram[b + 0x31 + 2 * k] << 8;
+                int d = (k ? LV_MP[v][lv - 1] - LV_MP[v][old - 1] : LV_HP[v][lv - 1] - LV_HP[v][old - 1]);
+                cur += d; if (cur < 1) cur = 1; if (cur > 999) cur = 999;
+                g_main_ram[b + 0x30 + 2 * k] = (uint8_t)cur; g_main_ram[b + 0x31 + 2 * k] = (uint8_t)(cur >> 8);
+            }
+        }
+        if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: member %d, vocation %u: level %u -> %u at frame %llu\n", i + 1, v, old, lv, (unsigned long long)g_frame);
+    }
+#else
+    (void)w;
+#endif
+}
 /* "Always high tension" and "Coup de Grace always ready" (catalog.py: the battle window's cards and the Battle page): a write to 02F5A5B8 (tension) or
  * 02F5A5BC (Coup de Grace) this frame, bit i = party member i + 1. mc_battle_locks does it after the cheats ran, the way the game itself does it, for a
  * member who is in a battle and up. Their battle copy is at record + 0x58 (HP now +0, maximum HP +4):
@@ -492,6 +533,7 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         if ((a & 0x0FFFFFFFu) == MC_SWITCH_TENSION) mc_lock_members(w & 0xF, 0); else mc_lock_members(0, w & 0xF);
         return 1;
     }
+    if ((a & 0x0FFFFFFFu) == MC_SWITCH_LEVEL) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); g_mod_setlvl = w; return 1; }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_REVIVE) { uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); mc_revive(w); return 1; }
     if (n == 4 && (a & 0x0FFFFFFFu) >= MC_LP_BASE && (a & 0x0FFFFFFFu) < MC_LP_BASE + 0x10000u) { uint32_t w; memcpy(&w, in, 4);
         if (w == 0xE3A00FFFu) w = (g_frame & 1) ? 0xE3A00003u : 0xE3A00002u;     /* movement speed x1.25: the game's speed is a whole number of half steps (x1 = 2, x1.5 = 3), so it alternates 2 and 3 every frame: 2.5 on average = x1.25 */
@@ -527,7 +569,7 @@ static void mc_forget_undo(int undo) {
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);
     g_mod_vanish = 0;
     g_mod_tension = g_mod_coup = g_mod_combo = 0;
-    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0; if (g_mod_price) { g_mod_price = 0; mod_price_refresh(); }
+    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0; if (g_mod_price) { g_mod_price = 0; mod_price_refresh(); } g_mod_setlvl = g_lvl_done = 0;
     lp_clear();
     g_vanish_armed = g_vanish_prev = 0;
 }
@@ -704,6 +746,7 @@ uint32_t mod_cheats_in(uint32_t v) {
     g_mod_force = 0;                                     /* "Battle any monster you want" sets it again below while a monster is chosen */
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);      /* and its legacy boss levels these */
     g_mod_tension = g_mod_coup = g_mod_combo = 0;        /* "Always high tension", "Always 4-hit combo" / "Coup de Grace always ready" set their members again below */
+    g_mod_setlvl = 0;                                    /* "Set level" writes it again below while a level is chosen */
     g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;
     if (!g_mod_price_set && g_mod_price) { g_mod_price = 0; mod_price_refresh(); }  g_mod_price_set = 0;      /* the shop prices stay while the cheat keeps writing; the frame it doesn't, they are back to normal */
         /* the Challenges page's switches too */
@@ -724,6 +767,7 @@ uint32_t mod_cheats_in(uint32_t v) {
     mc_track_hp();
     mc_battle_locks();
     mc_challenges();
+    if (g_mod_setlvl && g_mod_setlvl != g_lvl_done) { g_lvl_done = g_mod_setlvl; mc_setlevel(g_mod_setlvl); } else if (!g_mod_setlvl) g_lvl_done = 0;
     g_mod_vanish = g_vanish_armed;                       /* the cheat is on: vanished (the window's button switches it) */
     if (g_mod_vanish != g_vanish_prev) {
         if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: vanish %s at frame %llu\n", g_mod_vanish ? "on" : "off", (unsigned long long)g_frame);
