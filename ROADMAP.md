@@ -1,6 +1,8 @@
 # Roadmap (next session)
 
-Everything below is open. Cheat/feature work goes into BOTH repos (this one and `DQIX-Enhanced-Full`), see CLAUDE.md.
+Cheat/feature work goes into BOTH repos (this one and `DQIX-Enhanced-Full`), see CLAUDE.md.
+
+**Rule:** an item is marked **DONE** (heading ends with `(DONE <date>, NOTES <n>)`) only when it is completely finished AND verified working (built, tested, ported to both repos where it applies). Work that is only built or partly done stays open and says what is left (`BUILT`, `OPEN`). New work becomes a new numbered item.
 
 ## 1. Press R in battle: skip the skill animation  (DONE as a hold-R speed-up, NOTES 102)
 - "Hold R to speed up battle animations" (animskip.c): animation time x3 while R is held. It speeds the current action's animation rather than jumping to its end; if a true skip is wanted, the hook point is the same (GameState::GetAnimationDeltaTime, 02010218 USA).
@@ -34,3 +36,21 @@ Everything below is open. Cheat/feature work goes into BOTH repos (this one and 
 - `data/prm/level0..12.bin`: from word 8, 13 words per level: 2 flags, EXP, ten stats (HP = stat 7, MP = stat 8).
 - ROM files are readable with `rom_text.Nds(path).read("data/...")` (see catalog.py); the drop routine is ov023 021f454c (slots at 021f4778).
 - Main-program addresses differ EU/USA by +0x10 in places (wrap.txt names vs recomp), overlay addresses are the same; RAM data addresses are the same.
+
+## 5. Battle effects take hold at once  (OPEN, research started 2026-12-03)
+- Wanted: pressing Poison / Sleep / a debuff / Revive in the battle window shows its effect immediately (the poisoned monster gets the game's own poison particles, a revived member stands up), instead of after a full round; the same for Day / Night.
+- Why it lags: the window writes the status bytes (enemy record +0x14 bit 0x02 / 0x10 ..., +0x22) and the effect levels; the game acts on them only when its own battle code runs for that fighter (the action routine, ov024 021eb5d0, at the start of the next action; `g_mod_recalc` in challenges.c already re-works the stats there). The particles / icons are made by the game's own "inflict status" path, which a byte write does not go through.
+- Found so far: no function name in the symbol map says status / poison / ailment. A watch on the enemy status word (`DQIX_WATCHREAD=022A464C,4`) shows dozens of readers in ov000 (battle logic, 02155f0c .. 0215a788, one every 12 bytes = one check per status) and some in the presentation overlays (021d938c, 021db054, 021db7a8, 021dd998, 021e6320, 021e6bbc, 021ebe90) and in main (02049f24, 020d73dc). A static scan of ov000 finds no `strb [r, #0x14]` that sets a status: the game sets the bits through another helper. The test save's hero (Minstrel, Lv 26) has no status spell or ability (Heal, Crack, Woosh, Crackle, Midheal, Zing; Dragon Slash, Metal Slash, Miracle Slash, Hot Lick, Egg On), and forcing monster 103 (toxic zombie) gave no battle in 570 frames.
+- Next: get a NATURAL status write (a party member with a status spell, an enemy that poisons the party, or an item) and use `DQIX_WATCH` (+ `DQIX_WATCHREGS`, `DQIX_TRACEN`) on the byte to name the game's inflict function and what it calls for the particles. Then call it from a per-frame battle hook (e.g. the `animdelta` wrap, 02010218, runs every battle frame) when the window asks, with the Cpu state saved and restored like `wrap_actrecalc` does. Same method for Revive (the standing-up animation) and the day/night switch (what makes the field re-light).
+
+## 6. Cheat pages sorted by what they do  (DONE 2026-12-03, NOTES 103)
+- `catalog.py` MOVES / SECTIONS: the R4 list's Miscellaneous codes went to their pages (Party, Items, World, Unlocks, Records & quests, Speed & comfort); Challenges has Difficulty / Restrictions / Random encounters sections (monster strength, shop prices and "fight three of the same monster" are all there); Battle has Your party / Enemies / Battle speed / Monster AI / Encounters. Checked with `dev test static` and a catalog run.
+
+## 7. Dark drop-down lists  (BUILT, look not yet checked by eye, NOTES 103)
+- The open list of every drop-down in the Windows menu is owner-drawn in the menu's colours (mod_cheatwin.c: `CBS_OWNERDRAWFIXED`, `WM_DRAWITEM` for `ODT_COMBOBOX`, `WM_CTLCOLORLISTBOX`, dark scroll bar). Left to do: open a drop-down in a real window once and look (then mark DONE).
+
+## 8. Go back to a game version the cheats work with  (BUILT, a real failing build not tried, NOTES 103; AR repo only)
+- `mods\Downgrade.bat` + `mods\system\tools\downgrade.ps1`: puts back the game version in `mods\system\game-tested.txt` (downloaded from sackchief/dqix-enhanced, gh first) or, when the game already is that version, the copy his updater keeps in `update\previous`; `mods\`, `game\`, `build\`, `rom\` stay; then `Apply.bat apply` puts the cheats in and builds. `Apply.bat` offers it in a Yes/No box when a build fails. Keep `game-tested.txt` in step with the newest game version the cheats were checked against. Checked in a scratch folder (download, copy, Apply stub); the Yes/No box and a build that really fails were not run.
+
+## 9. Full repo update through gh  (BUILT, a real update not run, NOTES 103; Full repo only)
+- The Cheats window's update check (mod_cheatwin.c `upd_gh_newer`) asks `gh release view` and compares with VERSION: no git clone needed (this was the "clone the repository" message). `mods\Update.bat` takes the release by git or zip, both via gh, and falls back to the zip when `git fetch` fails.

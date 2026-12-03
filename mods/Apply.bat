@@ -168,5 +168,8 @@ exit /b 1
 echo.
 echo The build failed (see above; all of it is in mods\system\bin\build.log). To go back to the game without code mods,
 echo switch them all off and start this again.
+rem a game that was updated to a version the cheats do not know: offer to go back to the one they were tested with (mods\Downgrade.bat)
+if not defined DQIX_DOWNGRADING if exist "mods\system\tools\downgrade.ps1" "%PS%" -NoProfile -ExecutionPolicy Bypass -File "mods\system\tools\downgrade.ps1" -Root "%CD%" -Ask
+if not errorlevel 1 if not defined DQIX_DOWNGRADING if exist "mods\system\tools\downgrade.ps1" exit /b 0
 if not defined WHAT pause
 exit /b 1

@@ -711,7 +711,7 @@ static void add_entry(int p, int i, char* seen) {
               if (locked_kind(g->kind, "")) snprintf(st, sizeof st, "%s", lock_why_kind2(g->kind));
               else snprintf(st, sizeof st, "%s%sChoose one: only one of these can be on.", wg, wg[0] ? " \xC2\xB7 " : "");
               r->sub = mk(L"STATIC", st, SS_OWNERDRAW, g_small, id); SetWindowLongPtrW(r->sub, GWLP_USERDATA, 1); }
-            r->combo = mk(L"COMBOBOX", "", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, g_font, id); dark(r->combo, L"DarkMode_CFD");
+            r->combo = mk(L"COMBOBOX", "", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, g_font, id); dark(r->combo, L"DarkMode_CFD");
             SendMessageW(r->combo, CB_SETITEMHEIGHT, (WPARAM)-1, 24); SendMessageW(r->combo, CB_SETITEMHEIGHT, 0, 22);
             SendMessageW(r->combo, CB_ADDSTRING, 0, (LPARAM)L"Off");
             int cur = 0;
@@ -967,8 +967,25 @@ static LRESULT CALLBACK hostproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         return (LRESULT)g_white;
     }
     case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); FillRect((HDC)wp, &r, g_white); return 1; }
+    case WM_CTLCOLORLISTBOX: {                                    /* a drop-down's open list: the menu's dark colours */
+        HDC dc = (HDC)wp; SetBkColor(dc, COL_BG); SetTextColor(dc, COL_TEXT);
+        return (LRESULT)g_white;
+    }
     case WM_DRAWITEM: {
         DRAWITEMSTRUCT* d = (DRAWITEMSTRUCT*)lp; Row* r = row_of_id((int)d->CtlID);
+        if (d->CtlType == ODT_COMBOBOX) {                         /* one line of a drop-down's list, dark: the chosen / hot line in the accent colour */
+            if ((int)d->itemID < 0) return TRUE;
+            int hot = (d->itemState & ODS_SELECTED) != 0, sel = (int)SendMessageW(d->hwndItem, CB_GETCURSEL, 0, 0) == (int)d->itemID;
+            HBRUSH br = CreateSolidBrush(hot ? RGB(66, 68, 77) : COL_BG); FillRect(d->hDC, &d->rcItem, br); DeleteObject(br);
+            wchar_t t[300] = L"";
+            if (SendMessageW(d->hwndItem, CB_GETLBTEXTLEN, d->itemID, 0) < 299) SendMessageW(d->hwndItem, CB_GETLBTEXT, d->itemID, (LPARAM)t);
+            HGDIOBJ of = SelectObject(d->hDC, g_font); SetBkMode(d->hDC, TRANSPARENT);
+            SetTextColor(d->hDC, sel && d->itemID > 0 ? COL_ACCENT : COL_TEXT);
+            RECT tr = d->rcItem; tr.left += 12; tr.right -= 6;
+            DrawTextW(d->hDC, t, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            SelectObject(d->hDC, of);
+            return TRUE;
+        }
         if (r && r->sub == d->hwndItem) {                         /* the grey line, buttons in colour (drawn off screen, copied in one go) */
             wchar_t t[600]; GetWindowTextW(d->hwndItem, t, 600);
             RECT rc = d->rcItem; Cv c;
@@ -1043,6 +1060,10 @@ static LRESULT CALLBACK hostproc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         Row* r = row_of_id(LOWORD(wp)); if (!r) break;
         int code = HIWORD(wp);
         if (r->kind == R_HEAD && code == BN_CLICKED) { PostMessageW(h, WM_TOGGLE_SECTION, (WPARAM)r->sec, 0); return 0; }
+        if (r->kind == R_GROUP && code == CBN_DROPDOWN) {            /* the list is its own window: its scroll bar gets the dark look too */
+            COMBOBOXINFO ci; memset(&ci, 0, sizeof ci); ci.cbSize = sizeof ci;
+            if (GetComboBoxInfo(r->combo, &ci) && ci.hwndList) dark(ci.hwndList, L"DarkMode_Explorer");
+        }
         if (r->kind == R_GROUP && code == CBN_SELCHANGE) group_changed(r, (int)SendMessageW(r->combo, CB_GETCURSEL, 0, 0));
         else if (r->kind == R_CHECK && (HWND)lp == r->main && code == BN_CLICKED) {
             int on = !r->on;

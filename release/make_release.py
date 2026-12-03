@@ -44,6 +44,7 @@ INCLUDE = [
     ("release/README.txt", "README.txt"),
     ("mods/Apply.bat", "mods/Apply.bat"),
     ("mods/Update.bat", "mods/Update.bat"),
+    ("mods/Downgrade.bat", "mods/Downgrade.bat"),             # back to a game version the cheats work with (Apply.bat offers it when a build fails)
     ("mods/Apply.sh", "mods/Apply.sh"),
     ("mods/Update.sh", "mods/Update.sh"),
     ("installer/install.py", "mods/system/installer/install.py"),    # the updater (mods/Update.sh) runs this copy
@@ -52,6 +53,7 @@ INCLUDE = [
     ("mods/settings.txt", "mods/settings.txt"),
     ("mods/system/about.tsv", "mods/system/about.tsv"),
     ("mods/system/verified.txt", "mods/system/verified.txt"),
+    ("mods/system/game-tested.txt", "mods/system/game-tested.txt"),   # the game version the cheats were last tested with (Downgrade.bat)
     ("mods/system/cheats", "mods/system/cheats"),
     ("mods/system/fonts", "mods/system/fonts"),
     ("mods/system/lang/editor.tsv", "mods/system/lang/editor.tsv"),
@@ -60,7 +62,7 @@ INCLUDE = [
 ]
 # the tools "Apply.bat" runs
 TOOLS = ["apply_code_mods.py", "apply_runtime_mod.py", "build_stamp.py", "catalog.py", "editor_host.py", "make_ar_list.py", "remove_mpfix.py",
-         "put_in.sh", "r4_to_text.py", "repatch.py", "rom_text.py"]
+         "put_in.sh", "r4_to_text.py", "repatch.py", "rom_text.py", "downgrade.ps1"]
 
 CRLF_EXT = (".bat", ".ps1")
 LF_EXT = (".sh", ".desktop", ".py", ".c", ".h")

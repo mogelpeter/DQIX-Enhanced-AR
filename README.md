@@ -91,7 +91,7 @@ The **Cheats** menu in the game:
 | **Treasure maps...** | The treasure map search website. |
 | **What is this?** · **Check for update...** | A short explanation, and a look for a newer version. |
 
-**Pages:** Enabled (everything that is on), Speed & comfort, Camera, Experience & gold, Party, Battle, Challenges, Items, Treasure maps, Alchemy, World, Unlocks, Records & quests, Fun, Miscellaneous. The search finds a cheat on any page (all words must fit). What you switch on is saved and comes back the next time you start the game. Nothing is on until you switch it on.
+**Pages:** Enabled (everything that is on), Speed & comfort, Camera, Experience & gold, Party, Battle, Challenges, Items, Treasure maps, Alchemy, World, Unlocks, Records & quests, Fun, Miscellaneous (only what you add yourself). The search finds a cheat on any page (all words must fit). What you switch on is saved and comes back the next time you start the game. Nothing is on until you switch it on.
 
 | Kind | What it does |
 |---|---|
@@ -136,7 +136,7 @@ Why it works this way: in a session every PC computes every player's DS and all 
 | | Windows | Linux / Steam Deck |
 |---|---|---|
 | New version of the cheats | Confirm the box in the game, or run `mods\Update.bat` | Confirm the box in the game, or `sh mods/Update.sh` |
-| After an update of the game | Nothing (its updater puts the cheats back) | `sh mods/Apply.sh` |
+| After an update of the game | Nothing (its updater puts the cheats back). If the game no longer builds with them, a box offers to go back to the version the cheats were tested with (`mods\Downgrade.bat`) | `sh mods/Apply.sh` |
 
 Your settings, switches and save are kept. The cheats are a few small, marked changes (`>>> mods ... <<< mods`) that are put into the game's source before it is built; if a newer game wrote one of those places differently, that part is skipped with a message and the rest still works.
 

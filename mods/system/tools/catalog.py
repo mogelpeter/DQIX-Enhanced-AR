@@ -72,8 +72,18 @@ MOVES = [
     (r"camera", "Camera"),
     (r"bank|gold always|money in hand|unlimited money", "Experience & gold"),
     (r"grotto|treasure map|blue chest", "Treasure maps"),
-    (r"regain wings", "Fun"),
+    (r"regain wings", "World"),
     (r"push enem(y|ies) away", "Speed & comfort"),          # it only helps you walk past monsters
+    # the R4 list's "Miscellaneous Codes" and a few others, sorted by what they do (2026-12-03)
+    (r"guest book", "Speed & comfort"),                      # a freeze fix
+    (r"special guest", "Unlocks"),
+    (r"re-zoom|observatory", "World"),
+    (r"walk through walls", "World"),
+    (r"every vocation can use all equipment|hero max atk|all characters all stats", "Party"),
+    (r"bag item under|discard any equipment|drop a treasure chest", "Items"),
+    (r"mini medals", "Records & quests"),
+    (r"every party trick|unlock all menus", "Unlocks"),
+    (r"three of the same monster", "Challenges"),            # harder fights belong with the difficulty settings
 ]
 # big pages in sections the window folds open and shut: (title, pattern), in the order shown. The first pattern that fits
 # wins; "." takes what no other section took.
@@ -87,10 +97,14 @@ SECTIONS = {
               ("Other", r".")],
     "Live battle": [("Hero", r"\bp1\b"), ("Player 2", r"\bp2\b"), ("Player 3", r"\bp3\b"), ("Player 4", r"\bp4\b"),
                     ("Enemy 1", r"\be1\b"), ("Enemy 2", r"\be2\b"), ("Enemy 3", r"\be3\b"), ("Enemy 4", r"\be4\b"), ("Enemy 5", r"\be5\b"), ("Enemy 6", r"\be6\b")],
-    "Battle": [("Party buffs", r"."),
-               ("Enemy debuffs", r"^enemy|enemy in |1 hit kill"),
+    "Battle": [("Your party", r"."),
+               ("Enemies", r"^enemy|enemy in |1 hit kill"),
+               ("Battle speed", r"speed up battle|animation before"),
                ("Monster AI", r"flee|chase"),
-               ("Encounters", r"random battles|same monster|animation before|metal slimes|battle any monster|strike first")],
+               ("Encounters", r"random battles|same monster|metal slimes|battle any monster|strike first")],
+    "Challenges": [("Difficulty", r"strength|shop prices|three of the same"),
+                   ("Restrictions", r"no spells|no abilities"),
+                   ("Random encounters", r"random")],
 }
 # cheats whose changes are put back when they are switched off (mod_cheats.c SET_UNDO): the game itself would keep the big head
 # or the hidden party until the next battle or map change
@@ -1444,7 +1458,7 @@ def build(root):
                      note="The whole party, in every battle: the Coup de Grace command is lit up like a real one and can be used every turn.",
                      about="Everyone in the party has their Coup de Grace (their vocation's finishing move) ready all the time, the way the game itself sets it, so the battle menu shows it lit up, not grey. After it's used it is ready again at once.")
 
-    # ---- "Always high tension", next to it on the Battle page (Party buffs): the whole party, the game's own way (mod_cheats.c mc_battle_locks)
+    # ---- "Always high tension", next to it on the Battle page (Your party): the whole party, the game's own way (mod_cheats.c mc_battle_locks)
     entries.append(dict(id="live:party:tension", name="Always high tension", option="Always high tension", cat="Battle", group="", kind="live",
                         status="untested", mode="always", ops=[(TENSION_SWITCH, 0xF)], keys=[], reason="", file="", on=False, patch=[], env="", also="",
                         note="The whole party, in every battle: tension stays at the top (100), and it is back at once after it's used.",
