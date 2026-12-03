@@ -1567,21 +1567,20 @@ def write(root, info, entries, groups):
 
 
 def write_monsters(root):
-    """mods/system/bin/monsters.tsv for the battle window: an enemy's record holds its species' maximum HP and MP (fld_mondata.bin values 5 and 6), so
-    "maxhp<TAB>maxmp<TAB>name" for every ordinary species whose pair is unique tells the window what it is fighting"""
+    """mods/system/bin/monsters-lang.tsv for the battle overlay: "number<TAB>en<TAB>de<TAB>fr<TAB>es<TAB>it" for every species (the number the battle's fighter list holds),
+    so the overlay shows an enemy's name in the language the game is set to (game/settings.ini)"""
     import rom_text
     nds = rom_text.Nds(os.path.join(root, "game", "data", "dqix.nds"))
-    names = dict(rom_text.monsters(nds))
-    pairs = {}
-    for t, v in rom_text.tagged_records(nds.read("data/prm/fld_mondata.bin")):
-        if t == 0x65 and len(v) >= 7 and v[2] != 0:
-            pairs.setdefault((v[5], v[6]), set()).add(v[0] & 0xFFF)
-    lines = []
-    for (hp, mp), nums in sorted(pairs.items()):
-        found = {names[n] for n in nums if n in names}
-        if len(found) == 1 and all(n in names for n in nums):            # every species with these numbers has the same name
-            lines.append("%d\t%d\t%s" % (hp, mp, next(iter(found))))
-    out = os.path.join(root, "mods", "system", "bin", "monsters.tsv")
+    names = rom_text.monster_names_all(nds)
+    try:                                                   # the legacy bosses' level forms (600, 601 ...) have no name of their own: the base boss's
+        for base, bands, _lv in legacy_bosses(nds):
+            for mon in bands:
+                if mon not in names and base in names:
+                    names[mon] = dict(names[base])
+    except Exception:
+        pass
+    lines = ["%d\t%s" % (n, "\t".join(names[n].get(l, names[n].get("en", "")) for l in rom_text.LANGS)) for n in sorted(names)]
+    out = os.path.join(root, "mods", "system", "bin", "monsters-lang.tsv")
     text = "\n".join(lines) + "\n"
     try:
         if open(out, encoding="utf-8", newline="").read() == text:
@@ -1590,6 +1589,10 @@ def write_monsters(root):
         pass
     with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(text)
+    try:
+        os.remove(os.path.join(root, "mods", "system", "bin", "monsters.tsv"))      # the old guess by HP and MP
+    except OSError:
+        pass
 
 
 def main():

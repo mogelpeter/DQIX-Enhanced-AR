@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-03 (98)  Overlay: names in the game's language, E-tags, glass look
+
+- **Names in the user's language:** catalog.py writes mods/system/bin/monsters-lang.tsv (species number, then en/de/fr/es/it names, from mon_list_<lang>.nat; the legacy bosses' level forms 600/601... take the base boss's name). The overlay picks the column of the game's language (game/settings.ini `language = german`; `DQIX_HUD_LANG` overrides for tests). Seen: "Metallschleim" on a German game. The old HP/MP guess file monsters.tsv is gone. The panel's buttons and the status chips (Zz, Po ...) stay English, like the Cheats window.
+- **Tags:** every enemy block starts with its tag E1, E2 ... in a blue chip, the same numbers as the panel's target chips.
+- **Look:** the overlay is glass now: rounded translucent plates with a light edge and a soft shadow, rounded buttons that light up under the mouse, thin HP bars, solid text on translucent plates (text pixels get their alpha raised, mod_hud.c txt). The panel opens below the enemies' blocks, so their status chips stay visible (the poison chip was hidden behind it before).
+- Checked with window shots in a forced fight (German game): tags, names, Zz / Po chips, panel.
+
 ## 2026-12-03 (97)  Overlay names and top row, monster strength, monster count, legacy Lv 99 in random bosses, hardened rebuild
 
 - **Battle overlay:** the enemy name is now the real species (the game's fighter list: the entry whose +0x138 is the enemy's own record has the species number at +2; the old HP/MP guess could name the wrong monster). The name, a thin HP bar and the status chips sit in a row at the TOP of the screen (each block near its enemy's place, never covering another or the Effects button), not under the enemy.
