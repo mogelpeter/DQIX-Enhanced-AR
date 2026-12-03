@@ -142,9 +142,7 @@ ACT_PATCHED = ACT_BEGIN + r"""
     case 9369: { int mod_update_auto_toggle(void); int on = mod_update_auto_toggle(); menu_check(9369, on); notice(on ? "The cheats update themselves after each start" : "No automatic update of the cheats"); break; }
     case 9360: case 9361: case 9362: case 9363: case 9367: {
         void mod_cheatwin_show(void);
-#ifdef _WIN32
         if (id == 9367) { int mod_overlay_toggle(void); int on = mod_overlay_toggle(); menu_check(9367, on); notice(on ? "Battle overlay on" : "Battle overlay off"); break; }
-#endif
         int mod_editor_launch(const char* tab), mod_open_url(const char* url);
         if (id == 9361) {
             info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
@@ -253,10 +251,11 @@ ITEMS_ORIGINAL = """\
 """
 ITEMS_PATCHED = ITEMS_BEGIN + """\
 #ifndef _WIN32
-    SUB("&Cheats"),                          /* 9360-9363, 9367, 9368: handled in frontend_sdl.c, mod_cheatmenu.c */
+    SUB("&Cheats"),                          /* 9360-9363, 9367, 9368: handled in frontend_sdl.c, mod_cheatmenu.c, mod_hud.c */
         IT(9360, "&Cheats...", NULL),
         IT(9362, "&Save editor...", NULL),
         IT(9363, "&Treasure maps...", NULL),
+        IT(9367, "&Battle Overlay", NULL),
         SEP,
         IT(9361, "&What is this?", NULL),
         IT(9368, "Check for &update...", NULL),
@@ -278,11 +277,8 @@ HUD_PATCHED = HUD_BEGIN + """\
         const uint8_t* m = ingame_menu_draw(w, h, 0);
         if (m) gl_set_overlay(m, w, h);
         v.overlay = 1;
-#ifdef _WIN32
         { void mod_hud_invalidate(void); mod_hud_invalidate(); }    /* (the layer is the menu's now: the overlay sends its own again afterwards) */
-#endif
     }
-#ifdef _WIN32
     else if (!getenv("DQIX_NO_HUD")) {                            /* the battle overlay: life bars, status icons, the Effects button (mod_hud.c) */
         const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
         int hmx = -1, hmy = -1, hww = 0, hwh = 0, hdown = 0, hside = 0, hshown = 0;
@@ -295,7 +291,6 @@ HUD_PATCHED = HUD_BEGIN + """\
         if (hm) gl_set_overlay(hm, w, h);
         if (hshown) v.overlay = 1;
     }
-#endif
 """ + END
 
 CAM_BEGIN = "    /* >>> mods: the 3D scene's camera, for the battle overlay (mods/tools/apply_runtime_mod.py; an update removes this, Apply.bat puts it back) */\n"

@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -28,6 +29,7 @@ typedef pthread_mutex_t CRITICAL_SECTION;
 #define EnterCriticalSection(m) pthread_mutex_lock(m)
 #define LeaveCriticalSection(m) pthread_mutex_unlock(m)
 #define CORE_UNSETENV(n) unsetenv(n)
+#define CORE_STRICMP strcasecmp
 #include "mod_cheatcore.h"
 
 static void nap(int ms) { usleep((useconds_t)ms * 1000); }

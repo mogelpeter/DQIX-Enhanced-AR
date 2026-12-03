@@ -12,16 +12,15 @@ Everything below is open. Cheat/feature work goes into BOTH repos (this one and 
 - Wanted: a drop-down of quests; picking one sets its requirement done (so the NPC accepts it), then a notification tells how to finish it ("talk to the quest giver"). Quest texts: `data/bin/quest_msg.bin`.
 - UI: a group like "Set level" (catalog.py, Party page) or a Records & quests drop-down; the notification can be the cheat's grey note / a Win32 message box from mod_cheatwin.c.
 
-## 3. Battle overlay on Linux
-- The overlay (mod_hud.c) is drawn into the Windows window's overlay layer (`gl_set_overlay`, frontend_sdl.c) and its buttons go through `mod_cheatwin.c` (Win32). NOTES (100) removed the menu item from the in-game (Linux) menu.
-- Needs: check `mod_hud.c` for Win32-only calls, draw into the SDL frontend's overlay on Linux, route button presses (`mod_hud_press`) without Win32, test in WSL/podman (see memory `dqix-linux`). Only this (AR) repo: the Full repo has no Linux part.
+## 3. Battle overlay on Linux  (DONE 2026-12-03, NOTES 102)
+- Works in WSL/xvfb; a real click on a Steam Deck is unchecked.
 
 ## 4. Verify what was shipped untested
 - **Monsters always drop their items** (cheats/monsters-always-drop-items.txt): never tested in a fight. Turn it on with `Apply.bat`, force a battle, check every slot drops. Check whether quest items really are one of the three slots (patch at ov023 021f47ec); if not, find the quest-drop path (r11 record bits at 021f47a8..021f47dc are map special drops, not quests).
 - **Set level**: check attack/defence after the menu recalculates, the vocation byte for each member (+0x914), going down in level, and that the game's next level-up is correct. Spells of the new level are not added.
 - **Full repo updater**: run a real update from an older folder (git clone and unpacked zip) with `gh` signed in; `DQIX_AR_UPDATE_FAKE="1,v9.9.9"` + `DQIX_AR_UPDATE_TEST=1` prints the check.
 - **Discord webhook on the Full repo** (id 720073603): confirm the next push/release shows up in Discord.
-- `dev test static` fails on `test_repatch` step 2 ("relaxed places not found: menu, act"), already before these changes; the mods' "input" place is left out by the build (`mods\system\bin\build-failed-1.log`), find out why `mod_cheats.c` / input.c fails there on a clean build.
+- (fixed, NOTES 102) `dev test static` failed on `test_repatch` step 2 ("relaxed places not found: menu, act"), already before these changes; the mods' "input" place is left out by the build (`mods\system\bin\build-failed-1.log`), find out why `mod_cheats.c` / input.c fails there on a clean build.
 
 ## Facts found this session (for the next one)
 - Party record (0x020F54B4 - i * 0x964): EXP per vocation +0xFC + 4v, level per vocation +0x130 + 2v, vocation byte +0x914, max HP +0x30, max MP +0x32.

@@ -1,4 +1,4 @@
-/* DQIX Enhanced mods: the battle overlay (mod_hud.h). Windows only (its buttons are the Cheats window's cheats).
+/* DQIX Enhanced mods: the battle overlay (mod_hud.h). Windows and Linux / Steam Deck (its buttons are the cheat menu's cheats).
  *
  * What it draws, on the top screen's picture, in the window's own layer:
  *  - a life bar under every enemy (name, HP, a bar that goes green > yellow > red), and under it a chip for every status it is under: asleep (Zz), poisoned (Po), stunned (St),
@@ -9,7 +9,6 @@
  * Where an enemy stands: its actor's world x / z (mod_cheats.c mod_hud_scan) on the battle's resting camera, measured on three monsters (x -6143 / 0 / +6143 stand at DS pixels
  * 62 / 128 / 193, their feet at y 146). While the camera moves in an attack the bars stay where the enemies rest.
  * The mouse is polled by the caller: a click that begins and ends on the same button counts (the game gets no stylus from it: it is the top screen). */
-#ifdef _WIN32
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -312,4 +311,3 @@ const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, in
     for (int i = 0; i < W * H; i++) { uint32_t c = R[i]; OUT[i * 4] = (uint8_t)(c >> 16); OUT[i * 4 + 1] = (uint8_t)(c >> 8); OUT[i * 4 + 2] = (uint8_t)c; OUT[i * 4 + 3] = A[i]; }
     return OUT;
 }
-#endif
