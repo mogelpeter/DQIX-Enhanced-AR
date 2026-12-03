@@ -127,12 +127,11 @@ int mod_hud_is_on(const char* id) {
     LeaveCriticalSection(&g_cs);
     return r;
 }
-const char* mod_hud_enemy_name(int hpmax, int mpmax) {
+const char* mod_hud_enemy_name(int species) {
     if (!g_cs_init || !g_loaded) return NULL;
+    char id[40]; snprintf(id, sizeof id, "live:monster:%d", species);
     EnterCriticalSection(&g_cs);
-    load_monsters();
-    const char* r = NULL;
-    for (int i = 0; i < g_nmn; i++) if (g_mn[i].hp == hpmax && g_mn[i].mp == mpmax) { r = g_mn[i].name; break; }
+    int i = hud_find(id); const char* r = i >= 0 ? g_e[i].name : NULL;
     LeaveCriticalSection(&g_cs);
     return r;
 }

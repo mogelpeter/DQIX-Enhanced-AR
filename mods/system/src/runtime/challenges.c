@@ -1,10 +1,10 @@
-/* DQIX Enhanced mods: hooks in the battle's action routine: the Challenges page ("Tougher monsters": the damage monsters deal) and the
+/* DQIX Enhanced mods: hooks in the battle's action routine: the Challenges page ("Monster strength": the damage monsters deal) and the
  * "All buffs" / "All debuffs" buttons (their effect on the stats at once).
  *
  * The damage of an action is worked out per target by func_ov024_021e6a90 (the battle's action routine, ov024 021eb5d0, calls it at
  * 021ec7a4; arguments: r0 the battle, r1 who acts, r2 the target, both fighter numbers: 0..3 the party, a monster above, r3 the action's
  * record, the first stack word the damage before it; it returns the damage that is dealt). Attacks, spells and breath all go through it.
- * While "Tougher monsters" is on (mod_cheats.c g_mod_tough, the multiplier in halves), damage a monster deals to a party member is
+ * While "Tougher monsters" is on (mod_cheats.c g_mod_tough, the multiplier in quarters), damage a monster deals to a party member is
  * multiplied the same way (at most 9999). Monsters' HP is mod_cheats.c's. Buffs, defence and resistances still count, they come before.
  */
 #include <stdint.h>
@@ -37,8 +37,8 @@ void wrap_toughdmg(Cpu* c) {
     uint32_t who = c->r[1], target = c->r[2], k = g_mod_tough;
     force_combo(c);
     wrap_toughdmg_orig(c);
-    if (k >= 3 && who > 3 && who < 0xE9 && target <= 3 && (int32_t)c->r[0] > 0) {
-        uint32_t d = c->r[0] * k / 2; if (d > 9999) d = 9999; c->r[0] = d; }
+    if (k && who > 3 && who < 0xE9 && target <= 3 && (int32_t)c->r[0] > 0) {
+        uint32_t d = c->r[0] * k / 4; if (d < 1) d = 1; if (d > 9999) d = 9999; c->r[0] = d; }
 }
 
 /* "All buffs" / "All debuffs": the battle works with each fighter's attack (+8 of its battle stats), defence (+0xA), agility (+0xC) and three more

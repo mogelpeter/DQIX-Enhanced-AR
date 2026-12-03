@@ -6,7 +6,7 @@
 
 typedef struct {
     int inbattle;
-    struct { int alive, hp, hpmax, fhp, fmp, x, z; uint32_t st, lvl; uint8_t b14, b15, b16; } e[6];     /* the enemies: HP, maximum, where they stand (the actor's world x / z), status bytes */
+    struct { int alive, hp, hpmax, sp, x, z; uint32_t st, lvl; uint8_t b14, b15, b16; } e[6];     /* the enemies: HP, maximum, where they stand (the actor's world x / z), status bytes */
     struct { int here, hp, hpmax; char name[12]; } p[4];                                                     /* the party: is there, HP now, maximum (battle only) */
 } ModHud;
 void mod_hud_scan(ModHud* h);                                  /* mod_cheats.c */
@@ -14,7 +14,7 @@ void mod_hud_scan(ModHud* h);                                  /* mod_cheats.c *
 /* mod_cheatwin.c: what a Battle button does (a one-time cheat runs, a switch toggles). 0 = not done (no such cheat, locked in a session...). */
 int mod_hud_press(const char* id);
 int mod_hud_is_on(const char* id);                             /* 1 on, 0 off, -1 no such cheat */
-const char* mod_hud_enemy_name(int hpmax, int mpmax);          /* "Metal slime" (monsters.tsv: the species whose field values, +8 / +0xA of its record, are these), or NULL */
+const char* mod_hud_enemy_name(int species);          /* "Metal slime" (monsters.tsv: the species whose field values, +8 / +0xA of its record, are these), or NULL */
 
 /* frontend_sdl.c, once per frame. lay: ox, oy, sc, then top[0..3], topx[0..1], side, which (the picture's layout, GlPresent); mx, my: the mouse in window
  * pixels, down: left button. Returns the layer (RGBA, rows top-down, ww x wh) when it changed, else NULL; *shown says whether anything is on it. */

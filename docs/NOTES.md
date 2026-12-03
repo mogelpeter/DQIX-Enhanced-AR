@@ -2,6 +2,17 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-03 (97)  Overlay names and top row, monster strength, monster count, legacy Lv 99 in random bosses, hardened rebuild
+
+- **Battle overlay:** the enemy name is now the real species (the game's fighter list: the entry whose +0x138 is the enemy's own record has the species number at +2; the old HP/MP guess could name the wrong monster). The name, a thin HP bar and the status chips sit in a row at the TOP of the screen (each block near its enemy's place, never covering another or the Effects button), not under the enemy.
+- **Monster strength (difficulty):** the Challenges drop-down is now x0.5, x0.75, x1.25, x1.5, x2, x3 (was x1.5/x2/x3): the switch holds quarters, HP and damage get value/4 (at least 1). Entry ids are live:challenge:strN (N = quarters), so a saved old choice is not carried over.
+- **How many of the chosen monster:** new drop-down next to "Battle any monster you want" (1 to 6 of it; Off = the group's own count): switch 02F5A62C, g_mod_fcount in forcebtl.c. Checked: 5 metal slimes, HP halved with x0.5 (4,3,4 -> 2,1,2).
+- **Random bosses:** the 13 legacy bosses at Lv 99 join the pool of "Fully random boss encounters". catalog.py writes mods/system/bin/mod_legacy99.h from the ROM (param.pac), Apply copies it to runtime/ for forcebtl.c. Checked: a random fight gave the legacy Zoma Lv 99 with its stats (HP 14119).
+- **The game's own Cheats tab** (the table menu of the game) is removed from the menu bar when this project's Cheats tab goes in: two tabs of that name confused people.
+- **Rebuild hardening** (repatch.py): a build that prints nothing for 20 minutes is stopped (and retried once), no stdin so nothing waits for a key; the overlay's own file is its own place (mod_hud.c failing now only leaves out the overlay, it used to take every mod with it); if every try fails, one build with none of the mods' places follows so the game is at least playable (said clearly), and a successful build lists the places that were left out.
+- **Autosave leftovers removed** from the save editor helper (RetireAutosaves, --save, editor-source.txt); remove_mpfix.py stays (it cleans old installs).
+- **Not done:** shop prices (the price field of the item data / the shop code is not found yet).
+
 ## 2026-12-03 (96)  Battle overlay: HP bars, status icons and an Effects button in the game
 
 - **New:** the Battle window's cheats are now a real overlay in the game window (Windows). Under every living enemy a plate with its name, HP numbers and an HP bar (green / yellow / red), placed by the game's own 3D camera so it follows the camera moves of an attack. Below it chips for the status effects: Zz sleep, Po poison, St stun, Cf confuse and effect levels (At+2, De-1 ...). An "Effects" button at the top right opens a panel: pick a target (party member or enemy) and press an effect (sleep, poison, stun, confuse, buffs, debuffs, HP 1, refill, lasting, defeat / revive, keep, invincible, max ...). The buttons send the same `live:battle:*` cheats as the Battle window, so friends stay in sync. Off with `DQIX_NO_HUD=1`.

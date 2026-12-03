@@ -145,6 +145,7 @@ RECALC_SWITCH = 0x02F5A620                             # "All buffs" / "All debu
 TOUGH_SWITCH = 0x02F5A610                              # the Challenges page (mod_cheats.c mc_challenges, challenges.c, forcebtl.c): tougher monsters,
 NOSPELL_SWITCH = 0x02F5A614                            # the multiplier in halves; no spells; fully random encounters
 RANDENC_SWITCH = 0x02F5A618
+FCOUNT_SWITCH = 0x02F5A62C                            # "Battle any monster you want": how many of it (forcebtl.c, mod_cheats.c MC_SWITCH_FCOUNT)
 NOABIL_SWITCH = 0x02F5A628                             # no abilities (challenges.c no_abilities)
 RANDBOSS_SWITCH = 0x02F5A61C                           # fully random boss encounters (forcebtl.c)
 COMBO_SWITCH = 0x02F5A624                              # "Always 4-hit combo": the party members of the value's bits 0..3 (mod_cheats.c MC_SWITCH_COMBO, challenges.c)
@@ -207,6 +208,26 @@ def legacy_bosses(nds):
             lv[level] = (bands[base][band - 1], [min(hp, 0xFFFF) | min(mp, 0xFFFF) << 16, atk | dfn << 16, agi | min(gold, 0xFFFF) << 16, exp])
         out.append((base, bands[base], lv))
     return out
+
+
+def write_legacy99(root, legacy, songs):
+    """mods/system/bin/mod_legacy99.h: the legacy bosses at Lv 99 (monster, battle song, the 4 stat words of LEGSTAT_SWITCH), read from the ROM above. apply_runtime_mod.py
+    puts it into runtime/ for forcebtl.c, which adds them to the pool of "Fully random boss encounters"."""
+    rows = []
+    for base, _bands, lv in legacy:
+        if 99 in lv:
+            mon, words = lv[99]
+            rows.append("    { %d, %d, { 0x%08X, 0x%08X, 0x%08X, 0x%08X } }," % ((mon, songs.get(mon, songs.get(base, 24))) + tuple(words)))
+    text = ("/* made by mods/system/tools/catalog.py from the game's data/tmap/param.pac (the legacy bosses at Lv 99): used by forcebtl.c */\n"
+            "#define LEG99_N %d\nstatic const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[] = {\n%s\n    { 0, 0, { 0, 0, 0, 0 } }\n};\n" % (len(rows), "\n".join(rows)))
+    p = os.path.join(root, "mods", "system", "bin", "mod_legacy99.h")
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if not os.path.isfile(p) or open(p, encoding="utf-8").read() != text:
+            with open(p, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except OSError as ex:
+        print("catalog: no legacy table (%s)" % ex)
 
 
 def battle_addr_set():
@@ -1326,6 +1347,7 @@ def build(root):
                                 mode="always", ops=[(FORCE_SWITCH, num | (0x10000 | songs.get(num, 24) << 24 if boss else 0))], keys=[], reason="", file="", on=False, patch=[],
                                 env="", option=mname, also=""))
         boss_names = dict(mons_boss)
+        write_legacy99(root, legacy, songs)
         for base, _bands, lv in sorted(legacy, key=lambda x: boss_names.get(x[0], "")):
             for level, (mon, words) in sorted(lv.items()):
                 if base not in boss_names:
@@ -1337,6 +1359,15 @@ def build(root):
                                     mode="always", ops=[(FORCE_SWITCH, mon | 0x10000 | level << 17 | songs.get(mon, songs.get(base, 24)) << 24)]
                                     + [(LEGSTAT_SWITCH + 4 * i, w) for i, w in enumerate(words)],
                                     keys=[], reason="", file="", on=False, patch=[], env="", option=mname, also=""))
+
+    # ---- "How many of the monster": a drop-down next to the choice. Only for "Battle any monster you want" (a boss is always alone); Off = as many as the place's group had
+    if mons:
+        cgid = "group:battle-count"
+        groups.append(dict(id=cgid, cat="Battle", title="Battle any monster: how many of it", kind="live",
+                           note="With a monster chosen above, how many of it you fight in the next battles (1 to 6). Off = as many as the group you touched had. A boss is always alone."))
+        for n in range(1, 7):
+            entries.append(dict(id=f"live:monstercount:{n}", name=f"{n} of it" if n > 1 else "1 (alone)", note="", cat="Battle", group=cgid, kind="live", status="untested",
+                                mode="always", ops=[(FCOUNT_SWITCH, n)], keys=[], reason="", file="", on=False, patch=[], env="", option=f"{n} of it" if n > 1 else "1 (alone)", also=""))
 
     # ---- a button on the Battle page that opens the battle window (the cards); kind "ui": no code, the window opens the window
     entries.append(dict(id="ui:battle-window", name="Battle window", option="Battle window", note="A window with a card for every party member and enemy in the fight, and big buttons for buffs and debuffs.",
@@ -1430,11 +1461,11 @@ def build(root):
         entries.append(dict(id=eid, name=name, option=name, cat="Challenges", group=group, kind="live", status="untested", mode="always", ops=ops,
                             keys=[], reason="", file="", on=False, patch=[], env="", also="", note=note, about=about))
     gid = "group:challenge-tough"
-    groups.append(dict(id=gid, cat="Challenges", title="Tougher monsters", kind="live",
-                       note="Every monster has more HP and hits harder, by the amount you pick: its HP and maximum HP when it shows up, and the damage it deals to your party (attacks, spells and breath). Experience and gold stay the same."))
-    for k, label in ((3, "x1.5"), (4, "x2"), (6, "x3")):
-        challenge("live:challenge:tough%d" % k, label, [(TOUGH_SWITCH, k)], "Monsters have %s HP and deal %s damage." % (label, label),
-                  "Every monster in a battle gets %s its HP (up to 65535) as it shows up, and the damage it deals your party is %s (up to 9999), after your defence, buffs and resistances. Bosses and legacy bosses too." % (label, label), gid)
+    groups.append(dict(id=gid, cat="Challenges", title="Monster strength (difficulty)", kind="live",
+                       note="Every monster's strength against the normal game (x1): its HP and maximum HP when it shows up, and the damage it deals to your party (attacks, spells and breath). Weaker (x0.5, x0.75) or tougher (x1.25 ... x3). Experience and gold stay the same."))
+    for k, label in ((2, "x0.5"), (3, "x0.75"), (5, "x1.25"), (6, "x1.5"), (8, "x2"), (12, "x3")):      # k = the multiplier in quarters (TOUGH_SWITCH)
+        challenge("live:challenge:str%d" % k, label, [(TOUGH_SWITCH, k)], "Monsters have %s HP and deal %s damage." % (label, label),
+                  "Every monster in a battle gets %s its HP (at least 1, up to 65535) as it shows up, and the damage it deals your party is %s (at least 1, up to 9999), after your defence, buffs and resistances. Bosses and legacy bosses too." % (label, label), gid)
     challenge("live:challenge:nospells", "No spells", [(NOSPELL_SWITCH, 1)],
               "Nobody in the party can cast spells in battle: they're kept under Fizzle. Abilities, items and attacks still work.",
               "Every party member is under Fizzle for the whole battle, the way the spell does it, so the game itself refuses their spells (\"...can't cast spells at the moment\"). Outside battles nothing changes.")

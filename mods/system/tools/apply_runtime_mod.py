@@ -123,6 +123,10 @@ MENU2_PATCHED = MENU2_BEGIN + """\
         item(cheats, 9361, L"&What is this?");
         item(cheats, 9368, L"Check for &update...");       /* 9368: handled in frontend_sdl.c, mod_cheatwin.c */
         { int mod_update_auto(void); item(cheats, 9369, L"Update &automatically after each start"); CheckMenuItem(cheats, 9369, MF_BYCOMMAND | (mod_update_auto() ? MF_CHECKED : MF_UNCHECKED)); }   /* 9369: mod_cheatwin.c */
+        for (int k = GetMenuItemCount(g_bar) - 1; k >= 0; k--) {     /* the game's own Cheats tab (its table, menu_items.c) goes: two tabs of that name only confuse; this project's is the one that works */
+            wchar_t o[32];
+            if (GetMenuStringW(g_bar, (UINT)k, o, 32, MF_BYPOSITION) && !lstrcmpW(o, L"&Cheats")) DeleteMenu(g_bar, (UINT)k, MF_BYPOSITION);
+        }
         int n = GetMenuItemCount(g_bar), at = n; wchar_t t[32];
         if (n > 0 && GetMenuStringW(g_bar, (UINT)(n - 1), t, 32, MF_BYPOSITION) && !lstrcmpW(t, L"&Help")) at = n - 1;
         InsertMenuW(g_bar, (UINT)at, MF_BYPOSITION | MF_POPUP | MF_STRING, (UINT_PTR)cheats, L"&Cheats");
@@ -346,7 +350,8 @@ NEEDS_INPUT = {"data", "act", "menu", "hud", "cam", "cam2"} | LINUX_KEYS        
 SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "ui", "uitick", "uiloop", "hud", "cam", "cam2", "items"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
 VARIANTS = {"menu": [(MENU2_ORIGINAL, MENU2_PATCHED, MENU2_BEGIN)]}    # other forms of a place: tried after the first one
 FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "mod_control.c",
-         "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h", "mod_hud.c", "mod_hud.h"]                                 # belong to the first site
+         "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h", "mod_hud.h"]                                 # belong to the first site
+HUD_FILES = ["mod_hud.c"]                          # belong to the "Battle overlay" site: if only that fails to build, only the overlay is left out
 MENU_FILES = ["mod_menu.c"]                                  # belong to the "what it does" site (frontend_sdl.c)
 GONE = ["nuzlocke.c"]                                       # files of earlier versions of the mods: taken out of runtime/ again
 
@@ -446,6 +451,16 @@ def wrap_site(root, on, extra=""):
         elif os.path.isfile(dst):
             os.remove(dst)
             changed = True
+    dst = os.path.join(root, "runtime", "mod_legacy99.h")        # the legacy bosses at Lv 99 for forcebtl.c's random bosses: made by catalog.py from the ROM, empty without
+    src = os.path.join(root, "mods", "system", "bin", "mod_legacy99.h")
+    if on:
+        want = read(src) if os.path.isfile(src) else "#define LEG99_N 0\nstatic const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[] = { { 0, 0, { 0, 0, 0, 0 } } };\n"
+        if not os.path.isfile(dst) or read(dst).replace("\r\n", "\n") != want.replace("\r\n", "\n"):
+            write(dst, want)
+            changed = True
+    elif os.path.isfile(dst):
+        os.remove(dst)
+        changed = True
     return changed
 
 
@@ -806,7 +821,7 @@ def main():
         state = states.get(SITE_KEYS[i], "unknown")
         if state == "off" and on and SITE_KEYS[i] in off:
             print(f"   [off] {what}: the game didn't build with it (mods\\system\\bin\\build.log); it is tried again after the next update.")
-        files = FILES if i == 0 else MENU_FILES if SITE_KEYS[i] == "act" else []
+        files = FILES if i == 0 else MENU_FILES if SITE_KEYS[i] == "act" else HUD_FILES if SITE_KEYS[i] == "hud" else []
         for f in files:          # the mods' own files go with their call in the game: without it they would be dead weight
             dst = os.path.join(root, "runtime", f)
             if state == "on":

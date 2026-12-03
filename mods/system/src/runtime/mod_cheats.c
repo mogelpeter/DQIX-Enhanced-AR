@@ -175,6 +175,7 @@ static int mod_in_party(int i) {
     return 0;
 }
 static uint16_t ram16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 2); return v; }
+static uint32_t ram32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
 void mod_roster(ModRoster* r) {
     static int hpseen[4], mpseen[4];                           /* the most HP / MP a member had in this battle (the record has no maximum to read) */
     memset(r, 0, sizeof *r);
@@ -220,9 +221,18 @@ void mod_hud_scan(ModHud* h) {
     h->inbattle = r.inbattle;
     for (int i = 0; i < 4; i++) { h->p[i].here = r.party[i]; h->p[i].hp = r.hp[i]; h->p[i].hpmax = r.hpmax[i]; memcpy(h->p[i].name, r.name[i], 12); }
     if (!r.inbattle) return;
+    /* the species of each enemy: the game's fighter list (object 020F33D8 + 8 + index * 4) has a monster's entry (flags with 0x480) whose +0x138 is the enemy's own record
+     * (0x022A4638 + n * 0xA4) and whose halfword at +2 is the species' number: the one of the Encounters cheat (3 = metal slime) */
+    int sp[6] = { 0, 0, 0, 0, 0, 0 };
+    for (uint32_t i = 0; i < 0xE9; i++) {
+        uint32_t f = ram32(0x020F33D8u + 8 + 4 * i);
+        if (f < 0x02000000u || f >= 0x02000000u + MAIN_RAM_SIZE - 0x200u || (ram16(f) & 0x480) != 0x480) continue;
+        uint32_t st = ram32(f + 0x138);
+        for (int n = 0; n < 6; n++) if (st == 0x022A4638u + (uint32_t)n * 0xA4u) sp[n] = ram16(f + 2);
+    }
     for (int n = 0; n < 6; n++) {
         uint32_t e = (0x022A4638u + (uint32_t)n * 0xA4u) & (MAIN_RAM_SIZE - 1), a = (0x023984F4u + (uint32_t)n * 0x70u) & (MAIN_RAM_SIZE - 1);
-        h->e[n].hp = r.enemy_hp[n]; h->e[n].hpmax = r.enemy_max_hp[n]; h->e[n].fhp = ram16(e + 8); h->e[n].fmp = ram16(e + 10); h->e[n].alive = r.enemy[n];
+        h->e[n].hp = r.enemy_hp[n]; h->e[n].hpmax = r.enemy_max_hp[n]; h->e[n].sp = sp[n]; h->e[n].alive = r.enemy[n];
         int32_t x, z; memcpy(&x, &g_main_ram[a + 4], 4); memcpy(&z, &g_main_ram[a + 0xC], 4); h->e[n].x = x; h->e[n].z = z;
         h->e[n].b14 = g_main_ram[e + 0x14]; h->e[n].b15 = g_main_ram[e + 0x15]; h->e[n].b16 = g_main_ram[e + 0x16];
         h->e[n].lvl = (uint32_t)g_main_ram[e + 0x58] | (uint32_t)g_main_ram[e + 0x59] << 8 | (uint32_t)g_main_ram[e + 0x5A] << 16;
@@ -336,7 +346,7 @@ static void mc_lock_members(uint32_t tension, uint32_t coup) {     /* for the me
 }
 static void mc_battle_locks(void) { mc_lock_members(g_mod_tension, g_mod_coup); }
 /* The Challenges page (catalog.py CHALLENGE_*): switches written every frame while an entry is on, done after the cheats ran.
- *  02F5A610 tougher monsters: the value is the multiplier in halves (3 = x1.5, 4 = x2, 6 = x3). Here: every monster's HP and maximum HP, once,
+ *  02F5A610 monster strength: the value is the multiplier in quarters (2 = x0.5, 3 = x0.75, 5 = x1.25, 6 = x1.5, 8 = x2, 12 = x3). Here: every monster's HP and maximum HP, once,
  *           when it shows up (the game's fighter list: game object 020F33D8 + 8 + index * 4, a fighter has 0x80 in its first halfword, a
  *           monster also 0x400, +0x138 its battle stats: HP +0, maximum +4; checked in a battle snapshot). HP isn't worked out again from the
  *           monster's data during a battle, so that holds; a monster that changes form (a new maximum) is done again. challenges.c does the
@@ -348,13 +358,14 @@ static void mc_battle_locks(void) { mc_lock_members(g_mod_tension, g_mod_coup); 
  *  02F5A61C fully random boss encounters: the same, but a boss, alone, with its own music.
  *  02F5A628 no abilities: a party member's ability (the actions 63..201: the skill trees' abilities) becomes Defend as it is carried out
  *           (challenges.c wrap_actrecalc). */
-uint32_t g_mod_tough, g_mod_randenc, g_mod_randboss;
+uint32_t g_mod_tough, g_mod_randenc, g_mod_randboss, g_mod_fcount;
 static uint32_t g_mod_nospell;
 #define MC_SWITCH_TOUGH 0x02F5A610u
 #define MC_SWITCH_NOSPELL 0x02F5A614u
 #define MC_SWITCH_RANDENC 0x02F5A618u
 #define MC_SWITCH_RANDBOSS 0x02F5A61Cu
 #define MC_SWITCH_NOABIL 0x02F5A628u
+#define MC_SWITCH_FCOUNT 0x02F5A62Cu                     /* "Battle any monster you want": how many of the chosen monster (1..6; 0 = as many as the group had) */
 uint32_t g_mod_noabil;
 static uint32_t g_tough_st[24]; static uint16_t g_tough_max[24], g_tough_mon[24];   /* the monsters done: battle stats, the maximum HP they got, which monster */
 static uint32_t mc_r32(uint32_t a) { uint32_t v; memcpy(&v, &g_main_ram[a & (MAIN_RAM_SIZE - 1)], 4); return v; }
@@ -362,7 +373,7 @@ static uint16_t mc_r16(uint32_t a) { uint16_t v; memcpy(&v, &g_main_ram[a & (MAI
 static void mc_w16(uint32_t a, uint16_t v) { memcpy(&g_main_ram[a & (MAIN_RAM_SIZE - 1)], &v, 2); }
 static int mc_in_ram(uint32_t a) { return a >= 0x02000000u && a < 0x02000000u + MAIN_RAM_SIZE - 0x200u; }
 static void mc_challenges(void) {
-    if (g_mod_tough >= 3) {
+    if (g_mod_tough) {
         uint32_t seen[24]; uint16_t seenmax[24], seenmon[24]; int ns = 0;
         for (uint32_t i = 0; i < 0xE9 && ns < 24; i++) {
             uint32_t e = mc_r32(0x020F33D8u + 8 + 4 * i);
@@ -375,8 +386,10 @@ static void mc_challenges(void) {
             if (!mx) continue;
             int k = 0; while (k < 24 && g_tough_st[k] != st) k++;
             if (k < 24 && g_tough_max[k] == mx && g_tough_mon[k] == mon) { seen[ns] = st; seenmon[ns] = mon; seenmax[ns++] = mx; continue; }   /* done */
-            uint32_t nmx = (uint32_t)mx * g_mod_tough / 2, hp = (uint32_t)mc_r16(st) * g_mod_tough / 2;
+            uint32_t nmx = (uint32_t)mx * g_mod_tough / 4, hp = (uint32_t)mc_r16(st) * g_mod_tough / 4;
             if (nmx > 65535) nmx = 65535;
+            if (nmx < 1) nmx = 1;
+            if (hp < 1 && mc_r16(st) > 0) hp = 1;
             if (hp > nmx) hp = nmx;
             mc_w16(st + 4, (uint16_t)nmx); mc_w16(st, (uint16_t)hp);
             seen[ns] = st; seenmon[ns] = mon; seenmax[ns++] = (uint16_t)nmx;
@@ -454,10 +467,11 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         return 1;
     }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_TOUGH || (a & 0x0FFFFFFFu) == MC_SWITCH_NOSPELL || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDENC
-        || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDBOSS || (a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL) {
+        || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDBOSS || (a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL || (a & 0x0FFFFFFFu) == MC_SWITCH_FCOUNT) {
         uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); else if (n == 2) { uint16_t h; memcpy(&h, in, 2); w = h; } else if (n == 1) w = *(const uint8_t*)in;
         if ((a & 0x0FFFFFFFu) == MC_SWITCH_TOUGH) g_mod_tough = w; else if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOSPELL) g_mod_nospell = w;
         else if ((a & 0x0FFFFFFFu) == MC_SWITCH_RANDENC) g_mod_randenc = w; else if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL) g_mod_noabil = w;
+        else if ((a & 0x0FFFFFFFu) == MC_SWITCH_FCOUNT) g_mod_fcount = w > 6 ? 6 : w;
         else g_mod_randboss = w;
         return 1;
     }
@@ -509,7 +523,7 @@ static void mc_forget_undo(int undo) {
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);
     g_mod_vanish = 0;
     g_mod_tension = g_mod_coup = g_mod_combo = 0;
-    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = 0;
+    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;
     lp_clear();
     g_vanish_armed = g_vanish_prev = 0;
 }
@@ -685,7 +699,7 @@ uint32_t mod_cheats_in(uint32_t v) {
     g_mod_force = 0;                                     /* "Battle any monster you want" sets it again below while a monster is chosen */
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);      /* and its legacy boss levels these */
     g_mod_tension = g_mod_coup = g_mod_combo = 0;        /* "Always high tension", "Always 4-hit combo" / "Coup de Grace always ready" set their members again below */
-    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = 0;     /* the Challenges page's switches too */
+    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;     /* the Challenges page's switches too */
     lp_clear();                                          /* the live code mods below set their sites again while they are on */
     g_vanish_armed = 0;
     int keys = (int)(v & 0xFFF);                         /* this console's buttons this frame: the same on every PC */

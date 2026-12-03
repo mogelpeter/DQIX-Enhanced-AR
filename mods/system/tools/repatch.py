@@ -26,6 +26,7 @@ import apply_runtime_mod as arm
 
 OWN = {f: "input" for f in arm.FILES}
 OWN.update({f: "act" for f in arm.MENU_FILES})
+OWN.update({f: "hud" for f in arm.HUD_FILES})
 OWN.update({f: "wrap" for f in arm.WRAP_FILES + ["mod_livepatch_tab.c"]})
 OWN["mod_ui_sdl.h"] = "ui"                             # (a game whose window changed: only the menu's place is left out)
 BEGIN_KEY = {}
@@ -108,22 +109,58 @@ def build_command(root):
     return [cmd, "/d", "/c", "call", win(os.path.join(root, "BUILD.bat"))], win(root)
 
 
+IDLE_LIMIT = 20 * 60                           # a build that prints nothing for this long is hung: it is stopped (the biggest file compiles in about a minute)
+
+
+def kill_tree(p):
+    """stop a build and everything it started"""
+    try:
+        if os.name == "nt":
+            subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tas" + "kkill.exe"), "/F", "/T", "/PID", str(p.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        else:
+            import signal
+            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+    except Exception:
+        pass
+    try:
+        p.kill()
+    except Exception:
+        pass
+
+
 def build(root):
-    """the game's build, its output on the screen and in mods/system/bin/build.log. -> (exit code, the output)"""
+    """the game's build, its output on the screen and in mods/system/bin/build.log. -> (exit code, the output).
+    Nothing waits for a key (DQIX_NOPAUSE, no stdin) and a build that goes quiet for IDLE_LIMIT is stopped: exit code 124."""
+    import threading, time
     env = {k: v for k, v in os.environ.items() if k.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
     env["DQIX_NOPAUSE"] = "1"
     command, folder = build_command(root)
     log_path = os.path.join(root, "mods", "system", "bin", "build.log")
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
-    out = []
+    out, last, hung = [], [time.time()], [False]
     with open(log_path, "wb") as log:
-        p = subprocess.Popen(command, cwd=folder, env=env,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **({} if os.name == "nt" else {"start_new_session": True}))
+
+        def watch():
+            while p.poll() is None:
+                time.sleep(5)
+                if time.time() - last[0] > IDLE_LIMIT and p.poll() is None:
+                    hung[0] = True
+                    kill_tree(p)
+                    return
+        threading.Thread(target=watch, daemon=True).start()
         for raw in p.stdout:
+            last[0] = time.time()
             log.write(raw)
             sys.stdout.buffer.write(raw); sys.stdout.buffer.flush()
             out.append(raw.decode("utf-8", "replace"))
         p.wait()
+        if hung[0]:
+            msg = f"\n   The build printed nothing for {IDLE_LIMIT // 60} minutes and was stopped (it was hung). Run Apply.bat again; if it hangs again, see mods\\system\\bin\\build.log.\n"
+            log.write(msg.encode()); sys.stdout.write(msg); out.append(msg)
+            return 124, "".join(out)
     return p.returncode, "".join(out)
 
 
@@ -132,6 +169,24 @@ def put_in(root, off=None):
     if off:
         args += ["--off", ",".join(off)]
     return subprocess.run(args).returncode
+
+
+def last_resort(root):
+    """Every try failed. The mods may still be the cause (a clash the compiler's message doesn't point at): one build with none of the mods' places.
+    If that builds, the player has a working game (without the cheats, said clearly, tried again after the next update); if not, it is the game's own error."""
+    print("\n   Trying once more without any of the mods' places, so that the game itself is at least playable...\n", flush=True)
+    keys = list(arm.SITE_KEYS) + ["wrap"]
+    if put_in(root, keys) == 1:
+        return 1
+    rc, out = build(root)
+    if rc == 0:
+        print("\n   The game is built WITHOUT the cheats: this version of the game doesn't build with them yet.\n"
+              "   They are tried again after the next update (or when you run Apply.bat after the mods were updated).", flush=True)
+        return 0
+    with open(os.path.join(root, "mods", "system", "bin", "build-failed-plain.log"), "w", encoding="utf-8") as f:
+        f.write(out)
+    print("\n   It doesn't build without the mods either: the game's own files are the problem (mods\\system\\bin\\build-failed-plain.log).", flush=True)
+    return 1
 
 
 def main():
@@ -150,11 +205,19 @@ def main():
     for attempt in range(5):
         rc, out = build(root)
         if rc == 0:
+            left = sorted(arm.off_list(root))
+            if left:
+                print("\n   The game is built, but these places of the mods are left out (this version of the game doesn't build with them): " + ", ".join(left)
+                      + ".\n   Everything else works; they are tried again after the next update.", flush=True)
             return 0
         kept = os.path.join(bindir, f"build-failed-{attempt + 1}.log")   # build.log is overwritten by the next try: keep this one
         with open(kept, "w", encoding="utf-8") as f:
             f.write(out)
         print(f"\n   (this failed build's output is kept in mods\\system\\bin\\build-failed-{attempt + 1}.log)", flush=True)
+        if rc == 124:                                         # hung and stopped: once more (a stuck tool of the build is usually gone the second time)
+            if attempt >= 1:
+                return 1
+            continue
         keys, other = why(root, out)
         keys = [k for k in keys if k not in arm.off_list(root)]
         if not keys or attempt == 4:
@@ -162,7 +225,7 @@ def main():
                 sys.stdout.flush(); print("\n   The build failed in the game's own code, not in the mods' places:")
                 for o in other[:6]:
                     print("     " + o[:200])
-            return 1
+            return last_resort(root)
         print("\n   The build failed in the mods' part: " + ", ".join(keys) + ". Leaving that out and building again...\n", flush=True)
         if put_in(root, keys) == 1:
             return 1

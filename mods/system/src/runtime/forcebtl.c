@@ -50,6 +50,18 @@ static uint32_t g_force_song;                              /* the song of the ba
 extern uint32_t g_mod_legstat[4];                          /* mod_cheats.c: its stats this frame */
 
 static uint32_t g_leg_mon, g_leg_level, g_leg_stat[4];     /* the legacy boss of the battle forcebtl changed last, 0 = none */
+static int g_leg_rand;                                     /* 1: it came from the random boss pool (no choice to compare with), not from "Battle any monster you want" */
+extern uint32_t g_mod_fcount;                              /* mod_cheats.c: how many of the chosen monster (1..6), 0 = as many as the group had */
+/* The legacy bosses at Lv 99 for the random boss pool: mod_legacy99.h, made by catalog.py from the ROM (apply_runtime_mod.py copies it here) */
+#if defined(__has_include)
+#if __has_include("mod_legacy99.h")
+#include "mod_legacy99.h"
+#endif
+#endif
+#ifndef LEG99_N
+#define LEG99_N 0
+static const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[1] = { { 0, 0, { 0, 0, 0, 0 } } };
+#endif
 
 /* "Fully random encounters" (the Challenges page: mod_cheats.c g_mod_randenc, switch 02F5A618): when no monster is forced, every battle a
  * roaming monster starts is against other monsters: each of its groups (up to three kinds) becomes a kind picked at random from the ordinary
@@ -121,8 +133,9 @@ void wrap_forcebtl(Cpu* c) {
     uint32_t want = g_mod_force, mon = want & 0xFFFu;
     if (mon && c->r[14] == FIELD_BATTLE_RETURN && (int32_t)mem_read32(c->r[10] + 0x28) < 0) {
         uint32_t s = c->r[1];                             /* the battle start block */
-        unsigned n = (want & FORCE_BOSS) ? 1u : (unsigned)mem_read8(s + 0xC) + mem_read8(s + 0xD) + mem_read8(s + 0xE);
+        unsigned n = (want & FORCE_BOSS) ? 1u : g_mod_fcount ? g_mod_fcount : (unsigned)mem_read8(s + 0xC) + mem_read8(s + 0xD) + mem_read8(s + 0xE);
         if (n < 1) n = 1;
+        if (n > 6) n = 6;
         if (getenv("DQIX_MODLOG"))
             fprintf(stderr, "mod: field battle %u x%u, %u x%u, %u x%u becomes %u x%u\n", mem_read16(s + 4), mem_read8(s + 0xC),
                     mem_read16(s + 6), mem_read8(s + 0xD), mem_read16(s + 8), mem_read8(s + 0xE), mon, n);
@@ -136,6 +149,7 @@ void wrap_forcebtl(Cpu* c) {
         if (want & FORCE_BOSS) boss_party(s, mon);
         g_force_song = (want & FORCE_BOSS) ? FORCE_SONG(want) : 0;
         g_leg_level = FORCE_LEVEL(want);
+        g_leg_rand = 0;
         g_leg_mon = g_leg_level && g_mod_legstat[0] ? mon : 0;
         memcpy(g_leg_stat, g_mod_legstat, sizeof g_leg_stat);
         if (g_leg_mon && getenv("DQIX_MODLOG"))
@@ -144,6 +158,7 @@ void wrap_forcebtl(Cpu* c) {
                     g_leg_stat[2] >> 16, g_leg_stat[3]);
     } else {
         g_leg_mon = g_force_song = 0;                     /* another battle: not a forced legacy boss, its own music */
+        g_leg_rand = 0;
         int roam = !mon && c->r[14] == FIELD_BATTLE_RETURN && (int32_t)mem_read32(c->r[10] + 0x28) < 0;
         int boss = roam && g_mod_randboss;
         if (boss && g_mod_randenc) {                      /* both on: a boss or ordinary monsters, as the draw from all of them comes out */
@@ -152,18 +167,25 @@ void wrap_forcebtl(Cpu* c) {
         }
         if (boss) {
             static uint16_t last_boss;
-            uint32_t s = c->r[1], nb = sizeof RAND_BOSSES / sizeof RAND_BOSSES[0], k = 0;
+            uint32_t s = c->r[1], nb = sizeof RAND_BOSSES / sizeof RAND_BOSSES[0], k = 0, all = nb + LEG99_N;   /* the bosses, then the legacy bosses at Lv 99 */
+            uint16_t mon = 0, song = 0;
             for (unsigned t = 0; t < 8; t++) {
-                k = rand_hash(g_frame * 64 + 32 + t) % nb;
-                if (RAND_BOSSES[k][0] != last_boss) break;
+                k = rand_hash(g_frame * 64 + 32 + t) % all;
+                mon = k < nb ? RAND_BOSSES[k][0] : LEG99[k - nb].mon;
+                if (mon != last_boss) break;
             }
-            if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: random boss encounter: %u becomes boss %u\n", mem_read16(s + 4), RAND_BOSSES[k][0]);
-            mem_write16(s + 4, RAND_BOSSES[k][0]);
+            song = k < nb ? RAND_BOSSES[k][1] : LEG99[k - nb].song;
+            if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod: random boss encounter: %u becomes boss %u%s\n", mem_read16(s + 4), mon, k < nb ? "" : " (legacy Lv 99)");
+            mem_write16(s + 4, mon);
             mem_write16(s + 6, 0); mem_write16(s + 8, 0); mem_write16(s + 0xA, 0);
             mem_write8(s + 0xC, 1); mem_write8(s + 0xD, 0); mem_write8(s + 0xE, 0);
-            boss_party(s, RAND_BOSSES[k][0]);
-            g_force_song = RAND_BOSSES[k][1];
-            last_boss = RAND_BOSSES[k][0];
+            if (k < nb) boss_party(s, mon);
+            else {                                            /* a legacy boss at Lv 99: its stats and level, as "Battle any monster you want" puts them (wrap_legacystats, wrap_legacylevel) */
+                g_leg_mon = mon; g_leg_level = 99; g_leg_rand = 1;
+                memcpy(g_leg_stat, LEG99[k - nb].w, sizeof g_leg_stat);
+            }
+            g_force_song = song;
+            last_boss = mon;
         } else if (roam && g_mod_randenc) {
             uint32_t s = c->r[1];
             static uint16_t last[3];                          /* the previous random battle's: not again right away */
@@ -188,7 +210,7 @@ void wrap_forcebtl(Cpu* c) {
 }
 
 /* the latch counts only while that entry is still the choice: a battle that didn't go through wrap_forcebtl can't pick it up later */
-static int leg_active(void) { return g_leg_mon && (g_mod_force & 0xFFFu) == g_leg_mon && FORCE_LEVEL(g_mod_force) == g_leg_level; }
+static int leg_active(void) { return g_leg_mon && (g_leg_rand || ((g_mod_force & 0xFFFu) == g_leg_mon && FORCE_LEVEL(g_mod_force) == g_leg_level)); }
 
 /* fn_main_0201b5d8 "is location r0 a grotto", wrapped (wrap.txt "main 0201b5d8 legacystats") */
 #define LOAD_MONSTERS_GROTTO_CHECK 0x02165C78u            /* ov000: the return address of that call in the monster loading loop */
