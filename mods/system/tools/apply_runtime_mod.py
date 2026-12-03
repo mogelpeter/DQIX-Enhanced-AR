@@ -451,16 +451,18 @@ def wrap_site(root, on, extra=""):
         elif os.path.isfile(dst):
             os.remove(dst)
             changed = True
-    dst = os.path.join(root, "runtime", "mod_legacy99.h")        # the legacy bosses at Lv 99 for forcebtl.c's random bosses: made by catalog.py from the ROM, empty without
-    src = os.path.join(root, "mods", "system", "bin", "mod_legacy99.h")
-    if on:
-        want = read(src) if os.path.isfile(src) else "#define LEG99_N 0\nstatic const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[] = { { 0, 0, { 0, 0, 0, 0 } } };\n"
-        if not os.path.isfile(dst) or read(dst).replace("\r\n", "\n") != want.replace("\r\n", "\n"):
-            write(dst, want)
+    for hname, empty in (("mod_legacy99.h", "#define LEG99_N 0\nstatic const struct { uint16_t mon, song; uint32_t w[4]; } LEG99[] = { { 0, 0, { 0, 0, 0, 0 } } };\n"),   # the legacy bosses at Lv 99 for forcebtl.c's random bosses
+                         ("mod_itemdt.h", "#define ITEMDT_N 0\nstatic const struct { uint32_t len, w0, w2; } ITEMDT[] = { { 0, 0, 0 } };\n")):             # the item tables, for the shop prices (mod_data.c)
+        dst = os.path.join(root, "runtime", hname)               # made by catalog.py from the ROM, empty without
+        src = os.path.join(root, "mods", "system", "bin", hname)
+        if on:
+            want = read(src) if os.path.isfile(src) else empty
+            if not os.path.isfile(dst) or read(dst).replace("\r\n", "\n") != want.replace("\r\n", "\n"):
+                write(dst, want)
+                changed = True
+        elif os.path.isfile(dst):
+            os.remove(dst)
             changed = True
-    elif os.path.isfile(dst):
-        os.remove(dst)
-        changed = True
     return changed
 
 

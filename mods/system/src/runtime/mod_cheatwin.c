@@ -172,6 +172,7 @@ const char* mod_hud_enemy_name(int species) {
     if (!g_cs_init || !g_loaded || species <= 0) return NULL;
     EnterCriticalSection(&g_cs);
     hud_load_names();
+    { static DWORD last; DWORD now = GetTickCount(); if (now - last > 1000) { last = now; g_hlang = hud_lang(); } }     /* the game's language can change while it runs: look again every second */
     const char* r = NULL;
     for (int i = 0; i < g_nhn && !r; i++)
         if (g_hn[i].num == species) { const char* n = g_hn[i].name[g_hlang >= 0 ? g_hlang : 0]; r = *n ? n : g_hn[i].name[0]; }

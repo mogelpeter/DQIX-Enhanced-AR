@@ -23,7 +23,7 @@ Cheats for [DQIX Enhanced](https://github.com/sackchief/dqix-enhanced) (Dragon Q
 | **Over 100 cheats** | Speed, camera, gold and experience, party, battle, items, treasure maps, alchemy, unlocks, records and more. |
 | **Battle any monster** | All 288 monsters, the 55 bosses, and the legacy bosses at Lv 50 and Lv 99, chosen while you play. Also how many of it. |
 | **Battle cheats** | A live list of everyone in the current fight: heal, buff, never go down, put an enemy to sleep, defeat it. |
-| **Challenges** | Change the difficulty (monster strength x0.5 to x3), no spells, no abilities, random encounters and bosses. |
+| **Challenges** | Change the difficulty (monster strength and shop prices x0.5 to x3), no spells, no abilities, random encounters and bosses. |
 | **Windows, Linux, Steam Deck** | A window of its own on Windows; part of the in-game menu on Linux and the Deck (controller, keyboard, mouse). |
 | **Playing with friends** | Cheats travel with your button presses, so every PC in a session stays in sync. |
 | **Save editor and treasure maps** | The DQIX project's browser editor opens with your save loaded (downloaded on first use), plus the map search website. |

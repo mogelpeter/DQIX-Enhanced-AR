@@ -141,7 +141,7 @@ EVERY SPELL AND ABILITY (Party page)
   and ability".
 
 CHALLENGES
-  Monster strength (x0.5, x0.75, x1.25, x1.5, x2, x3), No spells, No abilities, Fully random encounters,
+  Monster strength and Shop prices (x0.5, x0.75, x1.25, x1.5, x2, x3), No spells, No abilities, Fully random encounters,
   Fully random boss encounters. They are untested: save first.
 
 OTHER

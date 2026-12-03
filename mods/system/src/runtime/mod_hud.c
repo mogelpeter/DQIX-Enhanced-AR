@@ -110,28 +110,40 @@ static void eff_id(int target, const char* sfx, char* out, size_t n) { char w[16
 
 static unsigned mix(unsigned h, unsigned v) { return (h ^ v) * 16777619u; }
 
-/* One enemy's block at the top of the screen: its name, a thin HP bar, then chips for status and effects. cx = the middle of the block (window pixels), at the enemy's
- * place so that it is clear whose it is; the blocks are spread so that none covers another (draw_enemies). */
+/* One enemy's block at the top of the screen: a plate with its tag, name, HP and a thin HP bar, and under the bar, still on the plate, a chip for every status and effect it is
+ * under. The blocks keep their places: slot n of the row belongs to enemy n (E1 left ... ), whatever the enemies do on the picture, so nothing moves while the fight goes on. */
 static float enemy_fs(void) { float fs = 5.4f * K; return fs < 10 ? 10 : fs; }
+static float chip_fs(void) { float cs = 5.0f * K; return cs < 9 ? 9 : cs; }
+static int present(const ModHud* d, int n) { return d->e[n].alive || (d->e[n].sp > 0 && d->e[n].hpmax > 0); }
+/* the name in the game's language; several of one species get the game's own letters: Slime A, Slime B ... (in the order of the game's list of enemies) */
 static void enemy_text(const ModHud* d, int n, char* name, size_t nn, char* nums, size_t mn) {
     const char* nm = mod_hud_enemy_name(d->e[n].sp);
-    if (nm) snprintf(name, nn, "%s", nm); else snprintf(name, nn, "?");
+    int same = 0, rank = 0;
+    for (int k = 0; k < 6; k++) if (d->e[k].sp && d->e[k].sp == d->e[n].sp && present(d, k)) { if (k < n) rank++; same++; }
+    if (!nm) snprintf(name, nn, "?");
+    else if (same > 1) snprintf(name, nn, "%s %c", nm, 'A' + rank);
+    else snprintf(name, nn, "%s", nm);
     snprintf(nums, mn, "%d/%d", d->e[n].hp, d->e[n].hpmax);
 }
 /* the tag of an enemy: E1, E2 ... the same as on the panel's target chips (the order of the game's own list of enemies, not of where they stand) */
 static int tag_w(float fs) { return tw(fs, "E0") + (int)(4 * K); }
 static int enemy_w(const ModHud* d, int n) {
     char name[40], nums[24]; enemy_text(d, n, name, sizeof name, nums, sizeof nums);
-    float fs = enemy_fs(); int w = tag_w(fs) + tw(fs, name) + (int)(8 * K);
-    if (w < (int)(50 * K)) w = (int)(50 * K);
+    float fs = enemy_fs(); int w = tag_w(fs) + tw(fs, name) + (int)(8 * K) + tw(fs, "000/000");
+    if (w < (int)(70 * K)) w = (int)(70 * K);
     return w;
+}
+static int plate_h(void) {
+    float fs = enemy_fs(); int bh = (int)(2.2f * K); if (bh < 4) bh = 4;
+    int th = (int)fs + (int)(3 * K), pd = (int)(2 * K), rowh = (int)chip_fs() + 3;
+    return th + bh + pd * 3 + 1 + rowh;
 }
 static void draw_enemy(const ModHud* d, int n, int x0, int y, int plate_w) {
     const int hpmax = d->e[n].hpmax > 0 ? d->e[n].hpmax : 1;
     float fs = enemy_fs();
     char name[40], nums[24], tag[8]; enemy_text(d, n, name, sizeof name, nums, sizeof nums); snprintf(tag, sizeof tag, "E%d", n + 1);
     int bh = (int)(2.2f * K); if (bh < 4) bh = 4; int th = (int)fs + (int)(3 * K), r = (int)(2.5f * K), pd = (int)(2 * K);
-    int ph = th + bh + pd * 2 + 1;
+    int ph = plate_h();
     shadow(x0, y, plate_w, ph, r);
     rfill(x0, y, plate_w, ph, r, 0x0A1428, 150); rframe(x0, y, plate_w, ph, r, 0xA8C0F0, 110);
     int tgw = tag_w(fs), mw = tw(fs, nums);
@@ -151,37 +163,29 @@ static void draw_enemy(const ModHud* d, int n, int x0, int y, int plate_w) {
     if (d->e[n].b14 & 0x20) { ch[nc].t = "Cf"; ch[nc++].c = 0xD8782C; }
     char el[8][8];
     for (int j = 0; j < 8; j++) {
-        int on = j < 6 ? (d->e[n].b15 >> (j + 2)) & 1 : (d->e[n].b16 >> (j - 6)) & 1;
         int lv = (int)((d->e[n].lvl >> (3 * j)) & 7);
-        if (!on || !lv || lv == 4) continue;
+        if (!lv || lv == 4) continue;                                                  /* the effect's level (4 = none): the flag bit in +0x15 / +0x16 is not needed */
         int up = lv < 4; snprintf(el[j], sizeof el[j], "%s%s%d", EFF[j], up ? "+" : "-", up ? lv : 8 - lv);
         ch[nc].t = el[j]; ch[nc++].c = up ? 0x2E9A4C : 0xB83A3A;
     }
-    float cs = 5.0f * K; if (cs < 9) cs = 9;
-    int cx = x0, cy = y + ph + (int)(2 * K), rowh = (int)cs + 3, first = 1;
+    float cs = chip_fs();
+    int cx = x0 + pd, cy = by + bh + pd, rowh = (int)cs + 3;
     for (int c = 0; c < nc; c++) {
         int w = tw(cs, ch[c].t) + 6;
-        if (!first && cx + w > x0 + plate_w) { cx = x0; cy += rowh + 2; }
-        rfill(cx, cy, w, rowh, 2, ch[c].c, 215); rframe(cx, cy, w, rowh, 2, 0xFFFFFF, 60);
+        if (cx + w > x0 + plate_w - pd) break;                                          /* no room: the rest is left out */
+        rfill(cx, cy, w, rowh, 2, ch[c].c, 225); rframe(cx, cy, w, rowh, 2, 0xFFFFFF, 60);
         ctxt(cx, cy, w, rowh, cs, 0xFFFFFF, ch[c].t);
-        cx += w + 2; first = 0;
+        cx += w + 2;
     }
 }
-/* every living enemy's block in a row along the top of the top screen, in the order the enemies stand left to right, as near to their own place as the others and the
- * Effects button (the right edge, `limit`) allow */
+/* the row along the top of the top screen: one slot per enemy of the fight, slot n for enemy n (E1 left), as wide as the longest of them, so that nothing moves while the
+ * enemies do; the slots shrink when there is not room for them all before the Effects button (the right edge, `limit`) */
 static void draw_enemies(const ModHud* d, int y, int left, int limit) {
-    int idx[6], px[6], w[6], m = 0;
-    for (int n = 0; n < 6; n++) {
-        if (!d->e[n].alive) continue;
-        float sx, sy, X, Y; if (!project(d->e[n].x, d->e[n].z, &sx, &sy)) sx = 128.0f;
-        to_win(sx + L[9], 0, &X, &Y);
-        idx[m] = n; px[m] = (int)X; w[m] = enemy_w(d, n); m++;
-    }
-    for (int a = 1; a < m; a++) for (int b = a; b > 0 && px[b] < px[b - 1]; b--) { int t = px[b]; px[b] = px[b - 1]; px[b - 1] = t; t = idx[b]; idx[b] = idx[b - 1]; idx[b - 1] = t; t = w[b]; w[b] = w[b - 1]; w[b - 1] = t; }
-    int x[6], gap = (int)(2 * K);
-    for (int i = 0; i < m; i++) { x[i] = px[i] - w[i] / 2; if (i && x[i] < x[i - 1] + w[i - 1] + gap) x[i] = x[i - 1] + w[i - 1] + gap; if (x[i] < left) x[i] = left; }
-    for (int i = m - 1; i >= 0; i--) { int hi = (i == m - 1 ? limit : x[i + 1] - gap) - w[i]; if (x[i] > hi) x[i] = hi; }
-    for (int i = 0; i < m; i++) draw_enemy(d, idx[i], x[i], y, w[i]);
+    int total = 0, sw = 0, gap = (int)(2 * K);
+    for (int n = 0; n < 6; n++) if (present(d, n)) { total = n + 1; int w = enemy_w(d, n); if (w > sw) sw = w; }
+    if (!total) return;
+    if (total * sw + (total - 1) * gap > limit - left) sw = (limit - left - (total - 1) * gap) / total;
+    for (int n = 0; n < total; n++) if (d->e[n].alive) draw_enemy(d, n, left + n * (sw + gap), y, sw);
 }
 
 static void draw_panel(const ModHud* d) {
@@ -196,7 +200,7 @@ static void draw_panel(const ModHud* d) {
     if (!g_open) return;
     /* the panel: dark glass (translucent, a light edge, a soft shadow), rounded buttons that light up under the mouse */
     int pw = (int)(150 * K), pad = (int)(3.2f * K), chw = (int)(22 * K), chh = (int)(11 * K), ew = (pw - 3 * pad) / 2, eh = (int)(12.5f * K), pr = (int)(4 * K);
-    int px = bx + bw - pw, py = by + bh + (int)(24 * K);          /* below the enemies' blocks and their status chips */
+    int px = bx + bw - pw, py = by + (plate_h() > bh ? plate_h() : bh) + (int)(5 * K);          /* below the enemies' blocks and their status chips */
     int nt = 0, tg[10]; for (int i = 0; i < 4; i++) if (d->p[i].here) tg[nt++] = i; for (int n = 0; n < 6; n++) if (d->e[n].alive) tg[nt++] = 4 + n;
     int ntr = (nt + 5) / 6, ne = g_target >= 4 ? NE : NP, er = (ne + 1) / 2;
     int head = (int)(9 * K);

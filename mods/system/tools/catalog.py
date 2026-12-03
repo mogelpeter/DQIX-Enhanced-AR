@@ -145,6 +145,7 @@ RECALC_SWITCH = 0x02F5A620                             # "All buffs" / "All debu
 TOUGH_SWITCH = 0x02F5A610                              # the Challenges page (mod_cheats.c mc_challenges, challenges.c, forcebtl.c): tougher monsters,
 NOSPELL_SWITCH = 0x02F5A614                            # the multiplier in halves; no spells; fully random encounters
 RANDENC_SWITCH = 0x02F5A618
+PRICE_SWITCH = 0x02F5A630                              # shop prices, in quarters (mod_cheats.c MC_SWITCH_PRICE, mod_data.c)
 FCOUNT_SWITCH = 0x02F5A62C                            # "Battle any monster you want": how many of it (forcebtl.c, mod_cheats.c MC_SWITCH_FCOUNT)
 NOABIL_SWITCH = 0x02F5A628                             # no abilities (challenges.c no_abilities)
 RANDBOSS_SWITCH = 0x02F5A61C                           # fully random boss encounters (forcebtl.c)
@@ -1466,6 +1467,14 @@ def build(root):
     for k, label in ((2, "x0.5"), (3, "x0.75"), (5, "x1.25"), (6, "x1.5"), (8, "x2"), (12, "x3")):      # k = the multiplier in quarters (TOUGH_SWITCH)
         challenge("live:challenge:str%d" % k, label, [(TOUGH_SWITCH, k)], "Monsters have %s HP and deal %s damage." % (label, label),
                   "Every monster in a battle gets %s its HP (at least 1, up to 65535) as it shows up, and the damage it deals your party is %s (at least 1, up to 9999), after your defence, buffs and resistances. Bosses and legacy bosses too." % (label, label), gid)
+    gid = "group:challenge-price"
+    groups.append(dict(id=gid, cat="Challenges", title="Shop prices", kind="live",
+                       note="What the shops ask, against the normal prices (x1): cheaper (x0.5, x0.75) or dearer (x1.25 ... x3). Works for what a shop shows from the next time the game loads its item tables (a town, a shop).",
+                       about="Every item's price in the game's tables is multiplied by the chosen factor (at least 1 unless it is free), so weapons, armour, shields, accessories and tools in the shops are cheaper or dearer. "
+                             "What a shop pays you for your items follows the game's own rule. Everything is back to normal when you turn it off."))
+    for k, label in ((2, "x0.5"), (3, "x0.75"), (5, "x1.25"), (6, "x1.5"), (8, "x2"), (12, "x3")):      # k = the multiplier in quarters (PRICE_SWITCH)
+        challenge("live:challenge:price%d" % k, label, [(PRICE_SWITCH, k)], "Shop prices are %s." % label,
+                  "Every item price is multiplied by %s (at least 1 when it was not free)." % label, group=gid)
     challenge("live:challenge:nospells", "No spells", [(NOSPELL_SWITCH, 1)],
               "Nobody in the party can cast spells in battle: they're kept under Fizzle. Abilities, items and attacks still work.",
               "Every party member is under Fizzle for the whole battle, the way the spell does it, so the game itself refuses their spells (\"...can't cast spells at the moment\"). Outside battles nothing changes.")
@@ -1566,6 +1575,32 @@ def write(root, info, entries, groups):
     return out
 
 
+def write_itemdt(root):
+    """mods/system/bin/mod_itemdt.h: which decompressed files are the game's item tables (itemdt_a/b/d/h/l/s/t/u/w, in the five languages): size and the header's words 0 and 2.
+    mod_data.c (mod_lz_done) knows them by that when the game unpacks one, and scales the price word of each record (the word at +24 of the 32 byte record: price << 15 | index)."""
+    import rom_text
+    nds = rom_text.Nds(os.path.join(root, "game", "data", "dqix.nds"))
+    seen, rows = set(), []
+    for cat_ in "abdhlstuw":
+        arc = rom_text.gpc2(nds.read("data/prm/itemdt_%s.gp2" % cat_))
+        for nm in sorted(arc):
+            b = arc[nm]
+            w0, w2 = struct.unpack_from("<2I", b, 0)[0], struct.unpack_from("<I", b, 8)[0]
+            key = (len(b), w0, w2)
+            if key not in seen:
+                seen.add(key)
+                rows.append("    { %d, 0x%08X, 0x%08X }," % key)
+    text = ("/* made by mods/system/tools/catalog.py from the game's data/prm/itemdt_*.gp2: used by mod_data.c (shop prices) */\n"
+            "#define ITEMDT_N %d\nstatic const struct { uint32_t len, w0, w2; } ITEMDT[] = {\n%s\n    { 0, 0, 0 }\n};\n" % (len(rows), "\n".join(rows)))
+    p = os.path.join(root, "mods", "system", "bin", "mod_itemdt.h")
+    try:
+        if not os.path.isfile(p) or open(p, encoding="utf-8").read() != text:
+            with open(p, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    except OSError as ex:
+        print("catalog: no item table (%s)" % ex)
+
+
 def write_monsters(root):
     """mods/system/bin/monsters-lang.tsv for the battle overlay: "number<TAB>en<TAB>de<TAB>fr<TAB>es<TAB>it" for every species (the number the battle's fighter list holds),
     so the overlay shows an enemy's name in the language the game is set to (game/settings.ini)"""
@@ -1606,6 +1641,7 @@ def main():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         write_monsters(root)
+        write_itemdt(root)
     except Exception as ex:
         print(f"   (enemy names for the battle window: {ex})")
     n = {k: sum(1 for e in entries if e["kind"] == k) for k in ("live", "code", "blocked", "launch")}

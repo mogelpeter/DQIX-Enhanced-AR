@@ -185,3 +185,89 @@ void mod_card_overlay(uint32_t addr, uint32_t len, uint8_t* buf) {
         }
     }
 }
+
+
+/* ---- shop prices ----
+ * The game's item tables (data/prm/itemdt_{a,b,d,h,l,s,t,u,w}.gp2: weapons, armour, shields, accessories, tools ...) are a header of 3 words (word 0: the number of records in its
+ * low 12 bits, word 1: 0, word 2: where the texts start), then records of 8 words; the word at +24 of a record is price << 15 | an index. While the cheat "Shop prices" is on,
+ * mod_price_poll (called every few frames by mod_cheats.c) looks through main RAM for those headers (the words 0 and 2 of every table of the ROM are in mod_itemdt.h, made by
+ * catalog.py) and scales the prices by g_mod_price (quarters: 4 = x1; 0 = off). Each table found is remembered with its original prices, so a change of the cheat
+ * (mod_price_refresh) is carried out on the ones still in memory, and turning it off puts the original prices back. A table whose memory was used for something else since (its id
+ * or index words differ) is forgotten, never written to. */
+#if __has_include("mod_itemdt.h")
+#include "mod_itemdt.h"
+#else
+#define ITEMDT_N 0
+static const struct { uint32_t len, w0, w2; } ITEMDT[] = { { 0, 0, 0 } };
+#endif
+extern uint32_t g_mod_price;
+typedef struct { uint32_t dst; int n; uint32_t hdr[2]; uint32_t* id; uint32_t* orig; } PriceBuf;
+static PriceBuf g_pb[48]; static int g_npb;
+static uint8_t* g_pram;                                   /* main RAM (02000000 ...) */
+#define PRAM_SIZE 0x400000u
+static uint32_t pr32(uint32_t a) { uint32_t v = 0; if (g_pram && a >= 0x02000000u && a - 0x02000000u + 4 <= PRAM_SIZE) memcpy(&v, g_pram + (a - 0x02000000u), 4); return v; }
+static void pw32(uint32_t a, uint32_t v) { if (g_pram && a >= 0x02000000u && a - 0x02000000u + 4 <= PRAM_SIZE) memcpy(g_pram + (a - 0x02000000u), &v, 4); }
+
+static uint32_t price_word(uint32_t orig) {
+    uint32_t price = orig >> 15, idx = orig & 0x7FFFu;
+    if (g_mod_price && price) {
+        uint64_t p = (uint64_t)price * g_mod_price / 4;
+        if (!p) p = 1;
+        if (p > 0x1FFFF) p = 0x1FFFF;
+        price = (uint32_t)p;
+    }
+    return price << 15 | idx;
+}
+
+static void price_apply(PriceBuf* b) {
+    if (b->n <= 0) return;
+    if (pr32(b->dst) != b->hdr[0] || (pr32(b->dst + 8) & 0x7FFFFFFFu) != b->hdr[1]) { if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod_data: item table at %08X is gone\n", b->dst); b->n = -1; return; }
+    for (int i = 0; i < b->n; i++) {                       /* still ours? (the game changes the other words of a record when it loads the table, never the index in the price word) */
+        uint32_t at = b->dst + 12u + 32u * (uint32_t)i;
+        if ((pr32(at + 24) & 0x7FFFu) != (b->orig[i] & 0x7FFFu)) { if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod_data: item table at %08X, record %d changed: %08X, was %08X\n", b->dst, i, pr32(at + 24), b->orig[i]); b->n = -1; return; }
+    }
+    for (int i = 0; i < b->n; i++) {
+        uint32_t at = b->dst + 12u + 32u * (uint32_t)i + 24u, want = price_word(b->orig[i]);
+        if (pr32(at) != want) pw32(at, want);
+    }
+}
+
+static void price_register(uint32_t dst, uint32_t w0, uint32_t maxlen) {
+    int n = (int)(w0 & 0xFFF);
+    if (!n || 12u + 32u * (uint32_t)n > maxlen) return;
+    PriceBuf* b = NULL;
+    for (int j = 0; j < g_npb && !b; j++) if (g_pb[j].dst == dst && g_pb[j].n > 0) return;       /* known (its prices are scaled again by price_apply anyway) */
+    for (int j = 0; j < g_npb && !b; j++) if (g_pb[j].n <= 0) b = &g_pb[j];
+    if (!b && g_npb < 48) b = &g_pb[g_npb++];
+    if (!b) return;
+    free(b->id); free(b->orig);
+    b->dst = dst; b->n = 0;
+    b->id = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)n); b->orig = (uint32_t*)malloc(sizeof(uint32_t) * (size_t)n);
+    if (!b->id || !b->orig) return;
+    for (int i = 0; i < n; i++) { b->id[i] = pr32(dst + 12u + 32u * (uint32_t)i); b->orig[i] = pr32(dst + 12u + 32u * (uint32_t)i + 24u); }
+    b->hdr[0] = pr32(dst); b->hdr[1] = pr32(dst + 8) & 0x7FFFFFFFu;     /* (the game sets bit 31 of word 2 once it has worked on the table) */
+    b->n = n;
+    price_apply(b);
+    if (getenv("DQIX_MODLOG")) fprintf(stderr, "mod_data: item table at %08X, %d records, prices x%u/4\n", dst, n, g_mod_price);
+}
+
+/* mod_cheats.c, every few frames while the cheat is on */
+void mod_price_poll(uint8_t* ram) {
+    if (!ITEMDT_N || !ram) return;
+    g_pram = ram;
+    for (uint32_t off = 0; off + 12 <= PRAM_SIZE; off += 4) {
+        uint32_t w0; memcpy(&w0, ram + off, 4);
+        if (!(w0 & 0x80000000u) || !(w0 & 0xFFF)) continue;
+        uint32_t w1, w2; memcpy(&w1, ram + off + 4, 4); if (w1) continue;
+        memcpy(&w2, ram + off + 8, 4); w2 &= 0x7FFFFFFFu;
+        for (int i = 0; i < ITEMDT_N; i++)
+            if (ITEMDT[i].w0 == w0 && ITEMDT[i].w2 == w2) { price_register(0x02000000u + off, w0, ITEMDT[i].len); break; }
+    }
+    for (int j = 0; j < g_npb; j++) price_apply(&g_pb[j]);         /* (what the game has loaded again over a scaled table is found as new by the scan above) */
+}
+
+/* the cheat changed: the tables still in memory follow */
+void mod_price_refresh(void) {
+    if (!g_pram) return;
+    for (int j = 0; j < g_npb; j++) price_apply(&g_pb[j]);
+}

@@ -358,13 +358,16 @@ static void mc_battle_locks(void) { mc_lock_members(g_mod_tension, g_mod_coup); 
  *  02F5A61C fully random boss encounters: the same, but a boss, alone, with its own music.
  *  02F5A628 no abilities: a party member's ability (the actions 63..201: the skill trees' abilities) becomes Defend as it is carried out
  *           (challenges.c wrap_actrecalc). */
-uint32_t g_mod_tough, g_mod_randenc, g_mod_randboss, g_mod_fcount;
+uint32_t g_mod_tough, g_mod_randenc, g_mod_randboss, g_mod_fcount, g_mod_price, g_mod_price_set;
+void mod_price_refresh(void);
+void mod_price_poll(uint8_t* ram);
 static uint32_t g_mod_nospell;
 #define MC_SWITCH_TOUGH 0x02F5A610u
 #define MC_SWITCH_NOSPELL 0x02F5A614u
 #define MC_SWITCH_RANDENC 0x02F5A618u
 #define MC_SWITCH_RANDBOSS 0x02F5A61Cu
 #define MC_SWITCH_NOABIL 0x02F5A628u
+#define MC_SWITCH_PRICE 0x02F5A630u                      /* shop prices: the multiplier in quarters (mod_data.c mod_lz_done) */
 #define MC_SWITCH_FCOUNT 0x02F5A62Cu                     /* "Battle any monster you want": how many of the chosen monster (1..6; 0 = as many as the group had) */
 uint32_t g_mod_noabil;
 static uint32_t g_tough_st[24]; static uint16_t g_tough_max[24], g_tough_mon[24];   /* the monsters done: battle stats, the maximum HP they got, which monster */
@@ -467,11 +470,12 @@ static int mc_write(void* u, uint32_t a, const void* in, size_t n) {
         return 1;
     }
     if ((a & 0x0FFFFFFFu) == MC_SWITCH_TOUGH || (a & 0x0FFFFFFFu) == MC_SWITCH_NOSPELL || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDENC
-        || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDBOSS || (a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL || (a & 0x0FFFFFFFu) == MC_SWITCH_FCOUNT) {
+        || (a & 0x0FFFFFFFu) == MC_SWITCH_RANDBOSS || (a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL || (a & 0x0FFFFFFFu) == MC_SWITCH_FCOUNT || (a & 0x0FFFFFFFu) == MC_SWITCH_PRICE) {
         uint32_t w = 0; if (n >= 4) memcpy(&w, in, 4); else if (n == 2) { uint16_t h; memcpy(&h, in, 2); w = h; } else if (n == 1) w = *(const uint8_t*)in;
         if ((a & 0x0FFFFFFFu) == MC_SWITCH_TOUGH) g_mod_tough = w; else if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOSPELL) g_mod_nospell = w;
         else if ((a & 0x0FFFFFFFu) == MC_SWITCH_RANDENC) g_mod_randenc = w; else if ((a & 0x0FFFFFFFu) == MC_SWITCH_NOABIL) g_mod_noabil = w;
         else if ((a & 0x0FFFFFFFu) == MC_SWITCH_FCOUNT) g_mod_fcount = w > 6 ? 6 : w;
+        else if ((a & 0x0FFFFFFFu) == MC_SWITCH_PRICE) { g_mod_price_set = 1; if (g_mod_price != w) { g_mod_price = w; mod_price_refresh(); } }
         else g_mod_randboss = w;
         return 1;
     }
@@ -523,7 +527,7 @@ static void mc_forget_undo(int undo) {
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);
     g_mod_vanish = 0;
     g_mod_tension = g_mod_coup = g_mod_combo = 0;
-    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;
+    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0; if (g_mod_price) { g_mod_price = 0; mod_price_refresh(); }
     lp_clear();
     g_vanish_armed = g_vanish_prev = 0;
 }
@@ -671,6 +675,7 @@ static uint32_t mc_stick_dpad(void) {                    /* the stick's directio
 uint32_t mod_cheats_out(uint32_t local) {
     static int sending, waited;
     mc_sync();
+    { static unsigned tick; if (g_mod_price && (++tick & 3) == 0) mod_price_poll(g_main_ram); }      /* shop prices: find the game's item tables in RAM (mod_data.c) */
     if (!g_box || session_hidden() || rt_hosted()) return local;
     uint32_t rd = g_box->rd;
     if (rd == g_box->wr) { sending = 0; waited = 0; return local; }
@@ -699,7 +704,9 @@ uint32_t mod_cheats_in(uint32_t v) {
     g_mod_force = 0;                                     /* "Battle any monster you want" sets it again below while a monster is chosen */
     memset(g_mod_legstat, 0, sizeof g_mod_legstat);      /* and its legacy boss levels these */
     g_mod_tension = g_mod_coup = g_mod_combo = 0;        /* "Always high tension", "Always 4-hit combo" / "Coup de Grace always ready" set their members again below */
-    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;     /* the Challenges page's switches too */
+    g_mod_tough = g_mod_nospell = g_mod_randenc = g_mod_randboss = g_mod_noabil = g_mod_fcount = 0;
+    if (!g_mod_price_set && g_mod_price) { g_mod_price = 0; mod_price_refresh(); }  g_mod_price_set = 0;      /* the shop prices stay while the cheat keeps writing; the frame it doesn't, they are back to normal */
+        /* the Challenges page's switches too */
     lp_clear();                                          /* the live code mods below set their sites again while they are on */
     g_vanish_armed = 0;
     int keys = (int)(v & 0xFFF);                         /* this console's buttons this frame: the same on every PC */
