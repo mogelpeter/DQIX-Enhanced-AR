@@ -14,7 +14,7 @@ Everything below is open. Cheat/feature work goes into BOTH repos (this one and 
 - Works in WSL/xvfb; a real click on a Steam Deck is unchecked.
 
 ## 4. Verify what was shipped untested
-- **Monsters always drop their items** (cheats/monsters-always-drop-items.txt): never tested in a fight. Turn it on with `Apply.bat`, force a battle, check every slot drops. Check whether quest items really are one of the three slots (patch at ov023 021f47ec); if not, find the quest-drop path (r11 record bits at 021f47a8..021f47dc are map special drops, not quests).
+- (checked in the code, NOTES 102) **Monsters always drop their items** (cheats/monsters-always-drop-items.txt): never tested in a fight. Turn it on with `Apply.bat`, force a battle, check every slot drops. Check whether quest items really are one of the three slots (patch at ov023 021f47ec); if not, find the quest-drop path (r11 record bits at 021f47a8..021f47dc are map special drops, not quests).
 - **Set level**: check attack/defence after the menu recalculates, the vocation byte for each member (+0x914), going down in level, and that the game's next level-up is correct. Spells of the new level are not added.
 - **Full repo updater**: run a real update from an older folder (git clone and unpacked zip) with `gh` signed in; `DQIX_AR_UPDATE_FAKE="1,v9.9.9"` + `DQIX_AR_UPDATE_TEST=1` prints the check.
 - **Discord webhook on the Full repo** (id 720073603): confirm the next push/release shows up in Discord.
