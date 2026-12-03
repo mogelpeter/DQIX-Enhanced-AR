@@ -20,6 +20,7 @@ extern uint64_t g_frame;
 int mod_in_battle(void);               /* mod_cheats.c */
 uint16_t input_keyinput(void);         /* input.c */
 void wrap_animdelta_orig(Cpu* c);
+void mod_status_refresh(Cpu* c);       /* challenges.c */
 
 static unsigned skip_factor(void) {    /* the animations run this many times as fast while R is held (tests: DQIX_ANIMSKIP=n) */
     static unsigned f;
@@ -29,6 +30,7 @@ static unsigned skip_factor(void) {    /* the animations run this many times as 
 
 void wrap_animdelta(Cpu* c) {
     wrap_animdelta_orig(c);
+    mod_status_refresh(c);
     if (!g_mod_animskip || (input_keyinput() & 0x100u) || !mod_in_battle()) return;
     static uint64_t last;
     if (getenv("DQIX_MODLOG") && g_frame != last) { last = g_frame; fprintf(stderr, "mod: animskip step %u -> %u at frame %llu\n", (unsigned)c->r[0], (unsigned)(c->r[0] * skip_factor()), (unsigned long long)g_frame); }

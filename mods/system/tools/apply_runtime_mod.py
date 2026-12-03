@@ -417,6 +417,7 @@ ov000 02159dbc legacylevel
 main 0209c480 forcebgm
 ov024 021e6a90 toughdmg
 ov024 021eb5d0 actrecalc
+ov000 02163524 btlmgr
 """
 WRAP_FILES = ["lowexp.c", "vanish.c", "noflee.c", "animskip.c", "firststrike.c", "forcebtl.c", "challenges.c"]   # forcebtl.c: a forced boss is the battle a roamer starts
 

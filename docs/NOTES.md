@@ -2,6 +2,11 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-03 (104)  Battle status effects show at once (poison bubbles etc.)
+
+- **Status particles in real time** (challenges.c `mod_status_refresh` + `wrap_btlmgr`, animskip.c calls it every frame, wrap line `ov000 02163524 btlmgr` in wrap.txt and apply_runtime_mod.py): the game plays a status' particles from its effect manager, which main 0x020D739C refreshes from the status words of all fighters. The window's byte writes only reached it with the next action; now a change in any fighter's status word runs that routine at once. Checked headless in a forced battle: poison on two enemies showed the purple bubbles in the command phase, no crash; `dev test fast` 8/8.
+- Not yet checked: sleep, stun, confuse, Revive, Day / Night (ROADMAP 5 stays BUILT, not DONE).
+
 ## 2026-12-03 (103)  Dark drop-down lists, cheats sorted by what they do, go back to a working game version, ROADMAP rule
 
 - **Drop-down lists in the menu are dark** (mod_cheatwin.c): the closed pill was already drawn in the menu's colours, but the open list was the system's white one. The combo box is now owner-drawn (`CBS_OWNERDRAWFIXED | CBS_HASSTRINGS`): `WM_DRAWITEM` for `ODT_COMBOBOX` paints each line in the menu colours (hot line lighter, the chosen option in the accent colour), `WM_CTLCOLORLISTBOX` gives the list the menu's background and its scroll bar gets the dark theme when it opens (`CBN_DROPDOWN`). `dev test cheatwin` passes with it; the look was not seen on screen (ROADMAP 7).
