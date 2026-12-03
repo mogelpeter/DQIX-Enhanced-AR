@@ -2,6 +2,13 @@
 
 Newest first. One block per working session: what changed, why, how it was checked.
 
+## 2026-12-03 (96)  Battle overlay: HP bars, status icons and an Effects button in the game
+
+- **New:** the Battle window's cheats are now a real overlay in the game window (Windows). Under every living enemy a plate with its name, HP numbers and an HP bar (green / yellow / red), placed by the game's own 3D camera so it follows the camera moves of an attack. Below it chips for the status effects: Zz sleep, Po poison, St stun, Cf confuse and effect levels (At+2, De-1 ...). An "Effects" button at the top right opens a panel: pick a target (party member or enemy) and press an effect (sleep, poison, stun, confuse, buffs, debuffs, HP 1, refill, lasting, defeat / revive, keep, invincible, max ...). The buttons send the same `live:battle:*` cheats as the Battle window, so friends stay in sync. Off with `DQIX_NO_HUD=1`.
+- **How:** new `mod_hud.c/.h` (draws into the window-sized overlay layer, `gl_set_overlay`), `mod_hud_scan` in mod_cheats.c (reads the battle RAM), `mod_hud_press` in mod_cheatwin.c, and three marked places made by `apply_runtime_mod.py`: "Battle overlay" (frontend_sdl.c, next to the in-game menu's overlay), "the camera" and "the camera, noted" (gpu3d.c, remember the position/projection matrix of the model batches). build_stamp.py hashes the new files and gpu3d.c.
+- **Checked:** forced 3 metal slimes fight (`DQIX_MOD_FORCE=3`), window shots at rest and during attack frames: bars under the slimes, names "metal slime"; test hook `DQIX_HUD_TEST=frame:open,frame:target=N,frame:do=sleep` opened the panel, Sleep on E1 and Poison on E2 show Zz / Po chips. Mouse clicks use the same press path but were not clicked by hand.
+- **Limits:** Windows only (the Linux build has no overlay), no check yet with wide layouts or more than 3 enemies.
+
 ## 2026-12-03 (95)  Revive in the battle window really revives
 
 - **Bug:** "Revive" (Battle window button and the Party cheat) gave a fallen member his HP and MP back but he stayed dead: no command, skipped every turn. `mc_revive` only wrote the HP.

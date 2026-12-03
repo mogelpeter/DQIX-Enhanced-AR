@@ -261,6 +261,70 @@ ITEMS_PATCHED = ITEMS_BEGIN + """\
 #endif
 """ + ITEMS_ORIGINAL + END
 
+HUD_BEGIN = "    /* >>> mods: the battle overlay (mods/tools/apply_runtime_mod.py; an update removes this, Apply.bat puts it back) */\n"
+HUD_ORIGINAL = """\
+    if (ingame_menu_is_open()) {                                  /* the in-game menu over the picture */
+        const uint8_t* m = ingame_menu_draw(w, h, 0);
+        if (m) gl_set_overlay(m, w, h);
+        v.overlay = 1;
+    }
+"""
+HUD_PATCHED = HUD_BEGIN + """\
+    if (ingame_menu_is_open()) {                                  /* the in-game menu over the picture */
+        const uint8_t* m = ingame_menu_draw(w, h, 0);
+        if (m) gl_set_overlay(m, w, h);
+        v.overlay = 1;
+#ifdef _WIN32
+        { void mod_hud_invalidate(void); mod_hud_invalidate(); }    /* (the layer is the menu's now: the overlay sends its own again afterwards) */
+#endif
+    }
+#ifdef _WIN32
+    else if (!getenv("DQIX_NO_HUD")) {                            /* the battle overlay: life bars, status icons, the Effects button (mod_hud.c) */
+        const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
+        int hmx = -1, hmy = -1, hww = 0, hwh = 0, hdown = 0, hside = 0, hshown = 0;
+        uint32_t hb = SDL_GetMouseState(&hmx, &hmy); SDL_GetWindowSize(g_win, &hww, &hwh);
+        if (SDL_GetMouseFocus() == g_win && hww > 0 && hwh > 0) { hmx = hmx * w / hww; hmy = hmy * h / hwh; hdown = (hb & SDL_BUTTON_LMASK) != 0; } else hmx = hmy = -1;
+        int hwhich = g_gl ? gl_wide_shown(&hside) : -1;
+        if (hwhich < 0) { uint16_t hpw; memcpy(&hpw, &g_io[0x304], 2); hwhich = (hpw >> 15) ? 0 : 1; hside = 0; }   /* (not composed wide: the screen with the 3D, as canvas_layout_for tells it) */
+        float hlay[10] = { v.ox, v.oy, v.sc, v.top[0], v.top[1], v.top[2], v.top[3], v.topx[0], v.topx[1], hwhich == 0 ? (float)hside : -1.0f };
+        const uint8_t* hm = mod_hud_draw(w, h, hlay, hmx, hmy, hdown, &hshown);
+        if (hm) gl_set_overlay(hm, w, h);
+        if (hshown) v.overlay = 1;
+    }
+#endif
+""" + END
+
+CAM_BEGIN = "    /* >>> mods: the 3D scene's camera, for the battle overlay (mods/tools/apply_runtime_mod.py; an update removes this, Apply.bat puts it back) */\n"
+CAM_ORIGINAL = """\
+static void exec(uint8_t cmd, const u32* p) {
+"""
+CAM_PATCHED = CAM_BEGIN + """\
+typedef struct { s32 pos[16], proj[16]; int n; } ModCam;
+static ModCam mc_cand[4], mc_pub; static int mc_ncand, mc_pub_ok; static uint64_t mc_frame, mc_pub_frame;
+static void mod_cam_note(void) {                      /* a batch of vertices begins: which position / projection matrices it is drawn with (the most used pair is the scene's camera) */
+    if (g_frame != mc_frame) {
+        int best = -1; for (int i = 0; i < mc_ncand; i++) if (best < 0 || mc_cand[i].n > mc_cand[best].n) best = i;
+        if (best >= 0) { mc_pub = mc_cand[best]; mc_pub_ok = 1; mc_pub_frame = mc_frame; }
+        mc_ncand = 0; mc_frame = g_frame;
+    }
+    for (int i = 0; i < mc_ncand; i++) if (!memcmp(mc_cand[i].pos, m_pos, 64) && !memcmp(mc_cand[i].proj, m_proj, 64)) { mc_cand[i].n++; return; }
+    if (mc_ncand < 4) { memcpy(mc_cand[mc_ncand].pos, m_pos, 64); memcpy(mc_cand[mc_ncand].proj, m_proj, 64); mc_cand[mc_ncand].n = 1; mc_ncand++; }
+}
+int gpu3d_camera(int32_t* pos, int32_t* proj) {       /* the last scene's matrices (0: none seen in the last frames) */
+    if (!mc_pub_ok || g_frame > mc_pub_frame + 3) return 0;
+    memcpy(pos, mc_pub.pos, 64); memcpy(proj, mc_pub.proj, 64); return 1;
+}
+""" + CAM_ORIGINAL + END
+
+CAM2_BEGIN = "        /* >>> mods: camera note (mods/tools/apply_runtime_mod.py; an update removes this, Apply.bat puts it back) */\n"
+CAM2_ORIGINAL = """\
+        cur_poly_attr = poly_attr;
+        break;
+"""
+CAM2_PATCHED = CAM2_BEGIN + """\
+        mod_cam_note();
+""" + CAM2_ORIGINAL + END
+
 SITES = [
     ("input.c", INPUT_ORIGINAL, INPUT_PATCHED, INPUT_BEGIN, "Cheats with friends"),
     ("card.c", CARD_ORIGINAL, CARD_PATCHED, CARD_BEGIN, "Instant loading only alone"),
@@ -272,14 +336,17 @@ SITES = [
     ("frontend_sdl.c", UI_ORIGINAL, UI_PATCHED, UI_BEGIN, "Cheat menu: in the window"),
     ("frontend_sdl.c", TICK_ORIGINAL, TICK_PATCHED, TICK_BEGIN, "Cheat menu: every frame"),
     ("frontend_sdl.c", LOOP_ORIGINAL, LOOP_PATCHED, LOOP_BEGIN, "Cheat menu: while the menu is open"),
+    ("frontend_sdl.c", HUD_ORIGINAL, HUD_PATCHED, HUD_BEGIN, "Battle overlay"),
+    ("gpu3d.c", CAM_ORIGINAL, CAM_PATCHED, CAM_BEGIN, "Battle overlay: the camera"),
+    ("gpu3d.c", CAM2_ORIGINAL, CAM2_PATCHED, CAM2_BEGIN, "Battle overlay: the camera, noted"),
     ("menu_items.c", ITEMS_ORIGINAL, ITEMS_PATCHED, ITEMS_BEGIN, "Cheats in the in-game menu"),
 ]
 LINUX_KEYS = {"ui", "uitick", "uiloop", "items"}              # the Linux cheat menu's places
-NEEDS_INPUT = {"data", "act", "menu"} | LINUX_KEYS                               # they call the mods' own files, which come with "input" (the menu entry opens the window: without them it would do nothing)
-SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "ui", "uitick", "uiloop", "items"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
+NEEDS_INPUT = {"data", "act", "menu", "hud", "cam", "cam2"} | LINUX_KEYS                               # they call the mods' own files, which come with "input" (the menu entry opens the window: without them it would do nothing)
+SITE_KEYS = ["input", "card", "data", "menu", "act", "update", "fast", "ui", "uitick", "uiloop", "hud", "cam", "cam2", "items"]   # SITES in order; "wrap" is the lines in wrap.txt (live code mods)
 VARIANTS = {"menu": [(MENU2_ORIGINAL, MENU2_PATCHED, MENU2_BEGIN)]}    # other forms of a place: tried after the first one
 FILES = ["mod_cheats.c", "ar_engine.h", "mod_data.c", "livepatch.c", "mod_cheatwin.c", "mod_control.c",
-         "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h"]                                 # belong to the first site
+         "mod_cheatcore.h", "mod_cheatmenu.c", "mod_ui.h", "mod_ui_sdl.h", "mod_hud.c", "mod_hud.h"]                                 # belong to the first site
 MENU_FILES = ["mod_menu.c"]                                  # belong to the "what it does" site (frontend_sdl.c)
 GONE = ["nuzlocke.c"]                                       # files of earlier versions of the mods: taken out of runtime/ again
 

@@ -31,7 +31,7 @@ def now(root):
     except OSError:
         pass
     h.update(block.encode("utf-8"))
-    names = ["mod_cheats.c", "ar_engine.h", "mod_menu.c", "mod_data.c", "lowexp.c", "vanish.c", "noflee.c", "firststrike.c", "livepatch.c", "mod_cheatwin.c", "mod_livepatch_tab.c"]
+    names = ["mod_cheats.c", "ar_engine.h", "mod_menu.c", "mod_data.c", "lowexp.c", "vanish.c", "noflee.c", "firststrike.c", "livepatch.c", "mod_cheatwin.c", "mod_livepatch_tab.c", "mod_hud.c", "mod_hud.h"]
     # and every other file the mods put into runtime/ (forcebtl.c, challenges.c, ...): a change to one of them alone has to rebuild too
     try:
         names += sorted(n for n in os.listdir(os.path.join(root, "mods", "system", "src", "runtime"))
@@ -55,7 +55,7 @@ def now(root):
         pass
     # the game's own files the mods patch (with their places in them), its version and its menu numbers: an update of the game
     # changes them, and then Apply.bat has to build (repatch.py leaves out a place the new game doesn't build with)
-    for name in ("input.c", "card.c", "menu_win32.c", "menu_items.c", "frontend_sdl.c", "update.c", "session.c", "version.h", "menu.h"):
+    for name in ("input.c", "card.c", "menu_win32.c", "menu_items.c", "frontend_sdl.c", "update.c", "session.c", "gpu3d.c", "version.h", "menu.h"):
         try:
             h.update(open(os.path.join(root, "runtime", name), "rb").read().replace(b"\r\n", b"\n"))
         except OSError:

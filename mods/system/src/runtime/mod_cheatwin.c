@@ -106,6 +106,37 @@ static DWORD WINAPI agent(LPVOID unused) {
 }
 
 
+/* ---- the battle overlay (mod_hud.c, drawn by the game's own frame): its buttons do what the Battle window's buttons do ---- */
+#include "mod_hud.h"
+static int hud_find(const char* id) { for (int i = 0; i < g_ne; i++) if (!strcmp(g_e[i].id, id)) return i; return -1; }
+int mod_hud_press(const char* id) {
+    if (!g_cs_init || !g_loaded) return 0;
+    EnterCriticalSection(&g_cs);
+    int i = hud_find(id), done = 0;
+    if (i >= 0 && !locked(&g_e[i]) && !strcmp(g_e[i].kind, "live")) {
+        if (!strcmp(g_e[i].mode, "once")) { send_run(i); done = 1; }
+        else { LeaveCriticalSection(&g_cs); apply(i, !ent_on(&g_e[i])); return 1; }
+    }
+    LeaveCriticalSection(&g_cs);
+    return done;
+}
+int mod_hud_is_on(const char* id) {
+    if (!g_cs_init || !g_loaded) return -1;
+    EnterCriticalSection(&g_cs);
+    int i = hud_find(id), r = i < 0 ? -1 : ent_on(&g_e[i]) ? 1 : 0;
+    LeaveCriticalSection(&g_cs);
+    return r;
+}
+const char* mod_hud_enemy_name(int hpmax, int mpmax) {
+    if (!g_cs_init || !g_loaded) return NULL;
+    EnterCriticalSection(&g_cs);
+    load_monsters();
+    const char* r = NULL;
+    for (int i = 0; i < g_nmn; i++) if (g_mn[i].hp == hpmax && g_mn[i].mp == mpmax) { r = g_mn[i].name; break; }
+    LeaveCriticalSection(&g_cs);
+    return r;
+}
+
 /* ---- program start ---- */
 static void upd_start(void);
 void mod_cheatwin_boot(void) {
