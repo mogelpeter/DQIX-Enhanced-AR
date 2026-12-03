@@ -19,4 +19,6 @@ const char* mod_hud_enemy_name(int species);          /* "Metal slime" (monsters
 /* frontend_sdl.c, once per frame. lay: ox, oy, sc, then top[0..3], topx[0..1], side, which (the picture's layout, GlPresent); mx, my: the mouse in window
  * pixels, down: left button. Returns the layer (RGBA, rows top-down, ww x wh) when it changed, else NULL; *shown says whether anything is on it. */
 const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, int down, int* shown);
-void mod_hud_invalidate(void);                                 /* the overlay texture was used by something else: send the layer again */
+int mod_overlay_on(void);                                      /* mod_cheatwin.c: Cheats > Battle Overlay is ticked */
+int mod_overlay_toggle(void);                                  /* flips it, returns the new state */
+void mod_hud_invalidate(void);                                /* the overlay texture was used by something else: send the layer again */

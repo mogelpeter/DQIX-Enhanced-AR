@@ -96,7 +96,7 @@ MENU_ORIGINAL = """\
 MENU_PATCHED = MENU_BEGIN + """\
     HMENU cheats = sub(g_bar, L"&Cheats");
     item(cheats, 9360, L"&Cheats...");                      /* 9360-9363, 9367: handled in frontend_sdl.c, mod_menu.c, mod_cheatwin.c */
-    item(cheats, 9367, L"&Battle cheats...");
+    { int mod_overlay_on(void); item(cheats, 9367, L"&Battle Overlay"); CheckMenuItem(cheats, 9367, MF_BYCOMMAND | (mod_overlay_on() ? MF_CHECKED : MF_UNCHECKED)); }   /* 9367: a tick, handled in mod_cheatwin.c */
     item(cheats, 9362, L"&Save editor...");
     item(cheats, 9363, L"&Treasure maps...");
     sep(cheats);
@@ -116,7 +116,7 @@ MENU2_PATCHED = MENU2_BEGIN + """\
     {
         HMENU cheats = CreatePopupMenu();
         item(cheats, 9360, L"&Cheats...");                  /* 9360-9363, 9367: handled in frontend_sdl.c, mod_menu.c, mod_cheatwin.c */
-        item(cheats, 9367, L"&Battle cheats...");
+        { int mod_overlay_on(void); item(cheats, 9367, L"&Battle Overlay"); CheckMenuItem(cheats, 9367, MF_BYCOMMAND | (mod_overlay_on() ? MF_CHECKED : MF_UNCHECKED)); }   /* 9367: a tick, handled in mod_cheatwin.c */
         item(cheats, 9362, L"&Save editor...");
         item(cheats, 9363, L"&Treasure maps...");
         sep(cheats);
@@ -142,8 +142,9 @@ ACT_PATCHED = ACT_BEGIN + r"""
     case 9369: { int mod_update_auto_toggle(void); int on = mod_update_auto_toggle(); menu_check(9369, on); notice(on ? "The cheats update themselves after each start" : "No automatic update of the cheats"); break; }
     case 9360: case 9361: case 9362: case 9363: case 9367: {
         void mod_cheatwin_show(void);
-        void mod_battle_show(void);
-        if (id == 9367) { mod_battle_show(); break; }
+#ifdef _WIN32
+        if (id == 9367) { int mod_overlay_toggle(void); int on = mod_overlay_toggle(); menu_check(9367, on); notice(on ? "Battle overlay on" : "Battle overlay off"); break; }
+#endif
         int mod_editor_launch(const char* tab), mod_open_url(const char* url);
         if (id == 9361) {
             info_box(SDL_MESSAGEBOX_INFORMATION, "Cheats",
@@ -254,7 +255,6 @@ ITEMS_PATCHED = ITEMS_BEGIN + """\
 #ifndef _WIN32
     SUB("&Cheats"),                          /* 9360-9363, 9367, 9368: handled in frontend_sdl.c, mod_cheatmenu.c */
         IT(9360, "&Cheats...", NULL),
-        IT(9367, "&Battle cheats...", NULL),
         IT(9362, "&Save editor...", NULL),
         IT(9363, "&Treasure maps...", NULL),
         SEP,

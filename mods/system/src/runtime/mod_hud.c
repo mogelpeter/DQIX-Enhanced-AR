@@ -265,7 +265,7 @@ const uint8_t* mod_hud_draw(int ww, int wh, const float* lay, int mx, int my, in
     *shown = 0;
     ModHud d; mod_hud_scan(&d);
     test_actions();
-    if (!d.inbattle || !text_ready() || ww < 64 || wh < 64 || lay[5] <= 0 || lay[8] <= 0 || lay[9] < 0) { g_open = 0; g_nhit = 0; g_press = -1; g_was_down = down; return NULL; }
+    if (!d.inbattle || !mod_overlay_on() || !text_ready() || ww < 64 || wh < 64 || lay[5] <= 0 || lay[8] <= 0 || lay[9] < 0) { g_open = 0; g_nhit = 0; g_press = -1; g_was_down = down; return NULL; }
     memcpy(L, lay, sizeof L); K = L[2] * L[5] / L[8];
     /* mouse: which button is under it, and a click (down and up on the same one) */
     int hover = -1;

@@ -325,6 +325,24 @@ int mod_update_auto_toggle(void) {
     return on;
 }
 
+/* Cheats > Battle Overlay (a tick): mods\system\overlay-off.txt holds 1 when the overlay is switched off (on by default). Read once, kept. */
+static int g_ovl = -1;
+int mod_overlay_on(void) {
+    if (g_ovl < 0) {
+        load_catalog(); g_ovl = 1;
+        if (g_root[0]) { char path[MAX_PATH * 2 + 64]; snprintf(path, sizeof path, "%s\\mods\\system\\overlay-off.txt", g_root);
+            FILE* f = fopen(path, "r"); if (f) { g_ovl = fgetc(f) != '1'; fclose(f); } }
+    }
+    return g_ovl;
+}
+int mod_overlay_toggle(void) {
+    int on = !mod_overlay_on();
+    g_ovl = on;
+    if (g_root[0]) { char path[MAX_PATH * 2 + 64]; snprintf(path, sizeof path, "%s\\mods\\system\\overlay-off.txt", g_root);
+        FILE* f = fopen(path, "w"); if (f) { fprintf(f, "%d\n", !on); fclose(f); } }
+    return on;
+}
+
 static DWORD WINAPI upd_thread(LPVOID u) {
     int manual = u != NULL;                                    /* Cheats > Check for update: always answers, ignores "turned down" */
     int test = getenv("DQIX_AR_UPDATE_TEST") != NULL;
