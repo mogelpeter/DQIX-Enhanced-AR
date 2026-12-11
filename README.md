@@ -8,7 +8,11 @@
 [![Downloads](https://img.shields.io/github/downloads/mogelpeter/DQIX-Enhanced-AR/total?style=flat-square&color=2f855a)](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases)
 [![License: GPL v3](https://img.shields.io/github/license/mogelpeter/DQIX-Enhanced-AR?style=flat-square&color=718096)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Steam%20Deck-4a5568?style=flat-square)](#install)
+[![Status](https://img.shields.io/badge/status-stable-b7791f?style=flat-square)](#)
+[![Written in](https://img.shields.io/badge/written%20in-C%20%2B%20Python-b7791f?style=flat-square)](#)
 [![Built for](https://img.shields.io/badge/built%20for-DQIX%20Enhanced-b7791f?style=flat-square)](https://github.com/sackchief/dqix-enhanced)
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
+[![Discord user](https://img.shields.io/badge/Discord-%40mogelpeter-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
 
 [Download](https://github.com/mogelpeter/DQIX-Enhanced-AR/releases/latest) &nbsp;|&nbsp; [Install](#install) &nbsp;|&nbsp; [Using the cheats](#using-the-cheats) &nbsp;|&nbsp; [With friends](#playing-with-friends) &nbsp;|&nbsp; [Troubleshooting](#troubleshooting)
 
